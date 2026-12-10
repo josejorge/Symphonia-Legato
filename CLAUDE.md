@@ -1,3 +1,12 @@
+<!--
+File: CLAUDE.md
+Description: Project instructions for Claude Code sessions in this repository.
+Author: Jose-Jorge HERNANDEZ
+Company: Parlee Conseiller, Inc.
+Date: 2026-06-01
+Last edit date: 2026-12-10
+Version: 1.0.0
+-->
 # CLAUDE.md — Symphonia Legato
 
 > This file is loaded automatically by Claude Code at the start of every session.
@@ -35,7 +44,7 @@ decided with the user that day:
 - **`claude_memory/` is gitignored, not tracked** — added 2026-09-16, overriding
   the global rule that every git-enabled repo mirrors Claude's memory into the
   repo. This machine's memory mirror is scoped per *working-directory grouping*
-  (`H:\DEV`), not per individual project — it silently carried in private
+  (`I:\DEV`), not per individual project — it silently carried in private
   business/client data from other unrelated projects (another client's
   production server access details, other clients' project notes, coursework
   info). That had already been committed and pushed to this public repo;

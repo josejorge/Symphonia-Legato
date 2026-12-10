@@ -1,3 +1,12 @@
+<!--
+File: CHANGELOG.md
+Description: Project documentation: changelog.
+Author: Jose-Jorge HERNANDEZ
+Company: Parlee Conseiller, Inc.
+Date: 2026-06-01
+Last edit date: 2026-12-10
+Version: 1.0.0
+-->
 # Changelog
 
 **Symphonia Legato** by Jose Jorge Hernandez.
@@ -275,6 +284,9 @@ Format: [Semantic Versioning](https://semver.org/).
 - xUnit test suite (PitchTests, DurationTests, ScoreTests, ScoreEditorTests)
 
 ---
+
+## [0.1.1] - 2026-12-10
+- Paths updated after the dev tree moved from `H:\DEV` to `I:\DEV` (grouped by owner): documentation and comments now name the new locations; no behavior change.
 
 ## [0.1.0] — 2026-06-01
 
