@@ -4,8 +4,8 @@ Description: Project documentation: changelog.
 Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
-Last edit date: 2026-12-10
-Version: 1.0.0
+Last edit date: 2026-12-22
+Version: 1.1.0
 -->
 # Changelog
 
@@ -16,6 +16,9 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+### Changed (2026-12-22)
+- Internal development notes are no longer part of the public repository.
 
 ### Security (2026-09-16 — private data purged from public history)
 - **`claude_memory/` leaked private cross-project data**, already committed

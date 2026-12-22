@@ -85,3 +85,6 @@ node_modules/
 ## history 2026-09-16 via git-filter-repo — see CHANGELOG.md). Keep the local
 ## folder for this machine's own use, but never re-track it.
 claude_memory/
+
+# Local development notes, kept on this machine only
+/CLAUDE.md

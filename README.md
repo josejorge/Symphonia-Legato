@@ -185,4 +185,4 @@ MIT — see [LICENSE.md](LICENSE.md)
 
 ## Contributing
 
-PRs and issues welcome. Please read [CLAUDE.md](CLAUDE.md) for architecture conventions and known pitfalls before contributing.
+PRs and issues welcome. Please read the documents in [docs/](docs/) for architecture and known pitfalls before contributing.
