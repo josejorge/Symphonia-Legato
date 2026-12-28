@@ -172,7 +172,7 @@ per part via `<staff>` markers inside each `<note>`, which neither side
 reads or writes. Not fixed (2026-09-15) — this is real feature work (proper
 multi-staff MusicXML support), scoped out of a "write round-trip tests"
 pass; documented here plus a permanent characterization test
-(`KnownGap_ExportingAGrandStaff_SilentlyDropsTheSecondStaff` in
+(`KnownGap_ExportingAGrandStaff_SilentlyDropsTheSecondStaff, since replaced by `FileFormatTests` — **fixed 2026-12-28**` in
 `tests/SymphoniaLegato.Integration.Tests/MusicXmlRoundTripTests.cs`) so it
 doesn't get rediscovered from scratch, and so the test itself starts failing
 (on purpose) the moment someone fixes it — a signal to replace it with real
@@ -187,7 +187,7 @@ disappear on export — `MusicXmlExporter` only ever writes pitch/rest,
 duration, dots, and chord notes. Not fixed (2026-09-15) — real feature work,
 scoped out of a "write round-trip tests" pass; documented with a permanent
 characterization test
-(`KnownGap_SlursHairpinsDynamicsLyricsAndTies_AreNotExported`) so it's an
+(`KnownGap_SlursHairpinsDynamicsLyricsAndTies_AreNotExported, since replaced by `FileFormatTests` — **fixed 2026-12-28**`) so it's an
 explicit, tracked gap rather than a silent one. Lower priority than the
 missing-second-staff bug above (this is "notation looks plainer than
 intended," not "half the music vanishes"). File:
@@ -240,3 +240,25 @@ project notes. Fix (2026-09-16): purged `claude_memory/` from every commit via
 (the local folder still exists for this machine's own use, just untracked).
 See `CLAUDE.md`'s "Compliance" section for the standing deviation from the
 global rule. File: `.gitignore`.
+
+[Internal] **Toggle buttons that did nothing** — Symptom: Dot, Rest, entry-mode, Metronome and
+AI buttons had no effect. Root cause: `IsChecked` was bound two-way *and* a toggling command
+ran, so every click flipped the value twice. Fix: use one or the other, never both. File:
+`src/Apps/SymphoniaLegato.Desktop/Views/NoteInputToolbarView.axaml`, `MainWindow.axaml`.
+
+[Internal] **Shortcuts swallowed by focused controls** — Symptom: Space or arrows stopped
+working after clicking a toolbar button. Root cause: keys were handled while bubbling, after
+the focused button had used them. Fix: handle them in the tunnelling phase. File:
+`src/Apps/SymphoniaLegato.Desktop/Views/MainWindow.axaml.cs`.
+
+[Internal] **MIDI import drift** — Symptom: imported notes landed earlier and earlier. Root
+cause: `(int)(1024 / ppq)` truncated 2.13 to 2. Fix: multiply first, round once. File:
+`src/Core/SymphoniaLegato.ImportExport/MidiImporter.cs`.
+
+[Internal] **Closed dialogs kept reacting** — Symptom: opening a dialog twice ran its handlers
+twice. Root cause: windows subscribed to singleton view models and never unsubscribed. Fix:
+detach on `Closed`. File: `src/Apps/SymphoniaLegato.Desktop/Views/*Window.axaml.cs`.
+
+[Internal] **Android startup crash** — Symptom: `EnScoreRepository` cannot be created. Root
+cause: `MusicXmlExporter` was not registered. Fix: register it (not verified on a device).
+File: `src/Apps/SymphoniaLegato.Android/App.axaml.cs`.

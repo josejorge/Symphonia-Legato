@@ -4,8 +4,8 @@ Description: XAML layout for the Git History panel.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.1.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -29,6 +29,14 @@ Version: 1.0.0
         <TextBlock Text="{Binding StatusText}"
                    FontSize="10" Foreground="{DynamicResource ForegroundDimColor}"
                    TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="● Uncommitted changes"
+                   FontSize="10" Foreground="{DynamicResource AccentColor}"
+                   IsVisible="{Binding HasUncommittedChanges}"/>
+        <Button Content="Start tracking this folder"
+                Command="{Binding StartTrackingCommand}"
+                IsVisible="{Binding CanStartTracking}"
+                FontSize="11" CornerRadius="4"
+                AutomationProperties.Name="Start tracking this folder"/>
       </StackPanel>
     </Border>
 

@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 2.0.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Interfaces;
@@ -14,25 +14,37 @@ namespace SymphoniaLegato.LayoutEngine;
 
 /// <summary>
 /// Proportional layout engine.
-/// Computes pixel positions for every notational element including
-/// noteheads, stems, beams, accidentals, dynamics, slurs, and lyrics.
-/// Uses proportional spacing: longer notes get more horizontal space.
+/// Computes pixel positions for every notational element. All sizes are expressed in
+/// staff spaces (the gap between two staff lines) so zooming never changes line breaks.
+/// Notes that sound together share one X across every staff of the system.
 /// </summary>
 public sealed class LayoutEngine : ILayoutEngine
 {
     private readonly ILogger<LayoutEngine> _logger;
 
-    private const double StaffLines     = 5.0;
-    private const double LineSpacing    = 10.0;   // px per space at zoom=1
-    private const double StemLength     = 3.5;    // staff spaces
-    private const double ClefWidth      = 24.0;
-    private const double TimeSigWidth   = 14.0;
-    private const double KeySigWidth    = 10.0;   // per accidental
-    private const double NoteHeadRx     = 0.55;   // note head x-radius in spaces
-    private const double NoteHeadRy     = 0.40;   // note head y-radius in spaces
-    private const double AccidentalW    = 8.0;
-    private const double MinNoteW       = 12.0;
-    private const double BeamThickness  = 3.0;
+    private const double LineSpacing     = 10.0;  // px per staff space at zoom 1, 96 DPI
+    private const double ScreenDpi       = 96.0;
+
+    // All of the following are in staff spaces.
+    private const double StaffHeight     = 4.0;
+    private const double StaffGap        = 7.0;   // room for middle C and dynamics between hands
+    private const double StemLength      = 3.5;
+    private const double MinBeamedStem   = 2.5;
+    private const double NoteHeadRx      = 0.62;
+    private const double ClefWidth       = 3.2;
+    private const double KeySigWidth     = 1.0;   // per accidental
+    private const double TimeSigWidth    = 2.0;
+    private const double HeaderPadding   = 0.4;
+    private const double NoteLeadIn      = 1.2;   // before the first notehead
+    private const double AccidentalWidth = 1.0;
+    private const double QuarterWidth    = 3.4;
+    private const double MinNoteWidth    = 1.9;
+    private const double MinMeasureWidth = 9.0;
+    private const double BeamThickness   = 0.45;
+    private const double BeamSpacing     = 0.75;
+    private const double MaxBeamSlope    = 1.0;   // rise over the whole beam
+    private const double TitleHeight     = 6.0;
+    private const double SpacingExponent = 0.6;   // a half note is ~1.5x, not 2x, a quarter
 
     public LayoutEngine(ILogger<LayoutEngine> logger) => _logger = logger;
 
@@ -40,15 +52,18 @@ public sealed class LayoutEngine : ILayoutEngine
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
 
-        double sp = LineSpacing * options.Zoom; // staff space in px
-        double pageW = score.PageWidthMm  * options.DPI / 25.4 * options.Zoom;
-        double pageH = score.PageHeightMm * options.DPI / 25.4 * options.Zoom;
-        double margin = options.PageMarginPx * options.Zoom;
-        double usableW = pageW - 2 * margin;
+        // One scale for page *and* music; they used to diverge at any DPI but 96.
+        double scale  = options.Zoom * options.DPI / ScreenDpi;
+        double sp     = LineSpacing * scale;
+        double pageW  = score.PageWidthMm  * ScreenDpi / 25.4 * scale;
+        double pageH  = score.PageHeightMm * ScreenDpi / 25.4 * scale;
+        double margin = options.PageMarginPx * scale;
 
-        var allMeasureNumbers = GetAllMeasureNumbers(score);
-        var systems = BuildSystems(score, allMeasureNumbers, usableW, sp, options);
-        var pages   = Paginate(systems, score, pageW, pageH, margin, sp, options);
+        var contexts = BuildContexts(score);
+        var numbers  = contexts.Keys.Select(k => k.Measure).Distinct().OrderBy(n => n).ToList();
+        var spacing  = numbers.ToDictionary(n => n, n => SpaceColumns(score, contexts, n));
+        var systems  = BreakIntoSystems(score, contexts, spacing, numbers, (pageW - 2 * margin) / sp, options);
+        var pages    = Paginate(score, contexts, spacing, systems, pageW, pageH, margin, sp, scale, options);
 
         sw.Stop();
         _logger.LogDebug("Layout: {Pages} pages in {Ms}ms", pages.Count, sw.ElapsedMilliseconds);
@@ -66,446 +81,437 @@ public sealed class LayoutEngine : ILayoutEngine
         };
     }
 
-    // ── Systems ───────────────────────────────────────────────────────
+    // ── Clef / key / meter in force ───────────────────────────────────
 
-    private static List<int> GetAllMeasureNumbers(Score score) =>
-        score.Parts.SelectMany(p => p.Staves)
-             .SelectMany(s => s.Measures)
-             .Select(m => m.Number)
-             .Distinct().OrderBy(n => n).ToList();
+    /// <summary>What applies in one measure of one staff, inherited values included.</summary>
+    private sealed record Context(Measure? Source, Clef Clef, KeySignature Key, TimeSignature Time,
+        bool ClefChanged, bool KeyChanged, bool TimeChanged, int CancelledFifths);
 
-    private List<SystemLayout> BuildSystems(Score score, List<int> measures,
-        double usableW, double sp, LayoutOptions options)
+    private static Dictionary<(Guid Staff, int Measure), Context> BuildContexts(Score score)
     {
-        if (measures.Count == 0) return [];
+        var staves  = score.Parts.SelectMany(p => p.Staves).ToList();
+        var numbers = staves.SelectMany(s => s.Measures).Select(m => m.Number).Distinct().OrderBy(n => n).ToList();
+        var result  = new Dictionary<(Guid, int), Context>();
 
-        int hint = options.MeasuresPerSystemHint;
-        if (hint > 0)
+        foreach (var staff in staves)
         {
-            return measures.Chunk(hint)
-                .Select(chunk => new SystemLayout { MeasureNumbers = [.. chunk] })
-                .ToList();
-        }
+            var byNumber = staff.Measures.GroupBy(m => m.Number).ToDictionary(g => g.Key, g => g.First());
+            var clef = staff.DefaultClef;
+            var key  = score.InitialKeySignature;
+            TimeSignature? time = null;
 
-        // Proportional layout: distribute measures until line is full
-        var systems = new List<SystemLayout>();
-        var currentSystem = new List<int>();
-        double currentW = 0;
-
-        foreach (int mNum in measures)
-        {
-            double mW = EstimateMeasureWidth(score, mNum, sp,
-                isFirst: currentSystem.Count == 0);
-            if (currentW + mW > usableW && currentSystem.Count > 0)
+            foreach (int number in numbers)
             {
-                systems.Add(new SystemLayout { MeasureNumbers = [.. currentSystem] });
-                currentSystem.Clear();
-                currentW = 0;
-            }
-            currentSystem.Add(mNum);
-            currentW += mW;
-        }
-        if (currentSystem.Count > 0)
-            systems.Add(new SystemLayout { MeasureNumbers = [.. currentSystem] });
+                byNumber.TryGetValue(number, out var measure);
+                var newClef = measure?.ClefChange ?? clef;
+                var newKey  = measure?.KeySignatureChange ?? key;
+                var newTime = measure?.TimeSignature ?? time ?? score.InitialTimeSignature;
 
+                result[(staff.Id, number)] = new Context(measure, newClef, newKey, newTime,
+                    // The first measure states clef and key; it does not change them.
+                    ClefChanged: time is not null && newClef != clef,
+                    KeyChanged:  time is not null && newKey.Fifths != key.Fifths,
+                    TimeChanged: newTime != time, // also true for the very first measure
+                    CancelledFifths: time is not null && newKey.Fifths == 0 ? key.Fifths : 0);
+                (clef, key, time) = (newClef, newKey, newTime);
+            }
+        }
+        return result;
+    }
+
+    private static (double Clef, double Key, double Time) HeaderWidths(Context c, bool systemStart)
+    {
+        int accidentals = systemStart || c.KeyChanged
+            ? Math.Abs(c.Key.Fifths != 0 ? c.Key.Fifths : c.KeyChanged ? c.CancelledFifths : 0) : 0;
+        return (systemStart || c.ClefChanged ? ClefWidth : 0,
+                accidentals > 0 ? accidentals * KeySigWidth + HeaderPadding : 0,
+                c.TimeChanged ? TimeSigWidth : 0);
+    }
+
+    // ── Horizontal spacing ────────────────────────────────────────────
+
+    /// <summary>Note columns of one measure across all staves, in staff spaces from the
+    /// start of the note area. The last entry is the end of the measure.</summary>
+    private static List<(int Tick, double X)> SpaceColumns(Score score,
+        Dictionary<(Guid Staff, int Measure), Context> contexts, int number)
+    {
+        var cells = score.Parts.SelectMany(p => p.Staves).Select(s => contexts[(s.Id, number)]).ToList();
+        var notes = cells.Where(c => c.Source is not null).SelectMany(c => c.Source!.Notes).ToList();
+        // An over-full measure (from a foreign file) is compressed, not spilled over the bar line.
+        int end = Math.Max(cells.Max(c => c.Time.TicksPerMeasure),
+            notes.Count > 0 ? notes.Max(n => n.TickOffset + n.Duration.Ticks) : 0);
+
+        var withAccidental = notes.Where(n => n.ShowAccidental || n.ChordShowAccidentals.Contains(true))
+            .Select(n => n.TickOffset).ToHashSet();
+        var ticks = notes.Select(n => n.TickOffset).Append(0).Where(t => t < end).Distinct().OrderBy(t => t).ToList();
+
+        var columns = new List<(int, double)>();
+        double x = NoteLeadIn;
+        for (int i = 0; i < ticks.Count; i++)
+        {
+            if (withAccidental.Contains(ticks[i])) x += AccidentalWidth;
+            columns.Add((ticks[i], x));
+            int length = (i + 1 < ticks.Count ? ticks[i + 1] : end) - ticks[i];
+            x += Math.Max(MinNoteWidth, QuarterWidth * Math.Pow(length / 1024.0, SpacingExponent));
+        }
+        columns.Add((end, notes.Count == 0 ? Math.Max(x, MinMeasureWidth) : x));
+        return columns;
+    }
+
+    private static double MeasureWidth(Score score, Dictionary<(Guid Staff, int Measure), Context> contexts,
+        Dictionary<int, List<(int Tick, double X)>> spacing, int number, bool systemStart) =>
+        HeaderWidth(score, contexts, number, systemStart) + spacing[number][^1].X;
+
+    /// <summary>Every staff reserves the widest header so the note columns stay aligned.</summary>
+    private static double HeaderWidth(Score score, Dictionary<(Guid Staff, int Measure), Context> contexts,
+        int number, bool systemStart) =>
+        score.Parts.SelectMany(p => p.Staves)
+            .Select(s => HeaderWidths(contexts[(s.Id, number)], systemStart))
+            .Max(h => h.Clef + h.Key + h.Time) is var w and > 0 ? w + HeaderPadding : 0;
+
+    // ── Systems and pages ─────────────────────────────────────────────
+
+    private static List<List<int>> BreakIntoSystems(Score score,
+        Dictionary<(Guid Staff, int Measure), Context> contexts,
+        Dictionary<int, List<(int Tick, double X)>> spacing,
+        List<int> numbers, double usableWidth, LayoutOptions options)
+    {
+        if (options.MeasuresPerSystemHint > 0)
+            return numbers.Chunk(options.MeasuresPerSystemHint).Select(c => c.ToList()).ToList();
+
+        var systems = new List<List<int>>();
+        var current = new List<int>();
+        double width = 0;
+        foreach (int number in numbers)
+        {
+            double w = MeasureWidth(score, contexts, spacing, number, current.Count == 0);
+            if (current.Count > 0 && width + w > usableWidth)
+            {
+                systems.Add(current);
+                current = [];
+                width = 0;
+                w = MeasureWidth(score, contexts, spacing, number, true);
+            }
+            current.Add(number);
+            width += w;
+        }
+        if (current.Count > 0) systems.Add(current);
         return systems;
     }
 
-    private static double EstimateMeasureWidth(Score score, int measureNumber, double sp, bool isFirst)
-    {
-        var measures = score.Parts.SelectMany(p => p.Staves)
-            .Select(s => s.GetMeasure(measureNumber))
-            .Where(m => m is not null)
-            .ToList();
-        if (measures.Count == 0) return sp * 8;
-
-        double accW  = isFirst ? ClefWidth * sp / LineSpacing : 0;
-        double ksW   = isFirst ? Math.Abs(score.InitialKeySignature.Fifths) * KeySigWidth * sp / LineSpacing : 0;
-        double tsW   = isFirst ? TimeSigWidth * sp / LineSpacing : 0;
-
-        // Proportional: width must fit the busiest staff at this measure, not just
-        // the first one — a grand staff's bass clef routinely has more/shorter notes
-        // than the treble in the same bar (or vice versa). Sizing the shared column
-        // from only one staff crammed the other staff's notes into too little room
-        // (see docs/BUGS.md).
-        double noteW = measures.Max(m => m!.Notes.Sum(n => NoteWidthPx(n.Duration, sp)));
-        noteW = Math.Max(noteW, MinNoteW * sp / LineSpacing);
-
-        return accW + ksW + tsW + noteW + sp; // + barline padding
-    }
-
-    private static double NoteWidthPx(Duration d, double sp)
-    {
-        // Whole gets more space, shorter notes less
-        double quarters = (double)d.Ticks / 1024.0;
-        return Math.Max(MinNoteW, quarters * sp * 2.5);
-    }
-
-    // ── Pagination ────────────────────────────────────────────────────
-
-    private List<RenderedPage> Paginate(List<SystemLayout> systems, Score score,
-        double pageW, double pageH, double margin, double sp, LayoutOptions options)
+    private static List<RenderedPage> Paginate(Score score,
+        Dictionary<(Guid Staff, int Measure), Context> contexts,
+        Dictionary<int, List<(int Tick, double X)>> spacing, List<List<int>> systems,
+        double pageW, double pageH, double margin, double sp, double scale, LayoutOptions options)
     {
         var pages = new List<RenderedPage>();
-        var currentSystems = new List<RenderedSystem>();
-
+        var current = new List<RenderedSystem>();
         int staffCount = score.Parts.Sum(p => p.Staves.Count);
-        double staffH = (StaffLines - 1) * sp;
-        double partH  = staffH + sp * 2;  // staff + inter-staff gap
-        double sysH   = staffCount * partH + options.SystemSpacingPx * options.Zoom;
+        double systemHeight = (staffCount * StaffHeight + (staffCount - 1) * StaffGap) * sp;
+        double advance = systemHeight + options.SystemSpacingPx * scale + 2 * sp;
 
-        double yPos = margin;
-        int pageNum = 1;
+        bool hasTitle = !string.IsNullOrWhiteSpace(score.Title + score.Subtitle + score.Composer);
+        double y = margin + (hasTitle ? TitleHeight * sp : 0);
 
-        foreach (var sysLayout in systems)
+        void FlushPage()
         {
-            if (yPos + sysH > pageH - margin && currentSystems.Count > 0)
-            {
-                pages.Add(new RenderedPage
-                {
-                    PageNumber = pageNum++, WidthPx = pageW, HeightPx = pageH,
-                    Systems = currentSystems
-                });
-                currentSystems = [];
-                yPos = margin;
-            }
-
-            var rsys = BuildSystem(sysLayout, score, margin, yPos,
-                pageW - 2 * margin, sp, options, staffH, partH);
-            currentSystems.Add(rsys);
-            yPos += sysH;
-        }
-
-        if (currentSystems.Count > 0)
+            bool first = pages.Count == 0;
             pages.Add(new RenderedPage
             {
-                PageNumber = pageNum, WidthPx = pageW, HeightPx = pageH,
-                Systems = currentSystems
+                PageNumber = pages.Count + 1, WidthPx = pageW, HeightPx = pageH, StaffSpace = sp,
+                TitleY   = margin * 0.6,
+                Title    = first ? score.Title : string.Empty,
+                Subtitle = first ? score.Subtitle : string.Empty,
+                Composer = first ? score.Composer : string.Empty,
+                Systems  = current
             });
+            current = [];
+            y = margin + sp * 2;
+        }
 
+        foreach (var numbers in systems)
+        {
+            if (current.Count > 0 && y + systemHeight > pageH - margin) FlushPage();
+            current.Add(BuildSystem(score, contexts, spacing, numbers, margin, y, pageW - 2 * margin, systemHeight, sp));
+            y += advance;
+        }
+        if (current.Count > 0) FlushPage();
         return pages;
     }
 
-    // ── System ────────────────────────────────────────────────────────
-
-    private RenderedSystem BuildSystem(SystemLayout sysLayout, Score score,
-        double x, double y, double usableW, double sp,
-        LayoutOptions options, double staffH, double partH)
+    private static RenderedSystem BuildSystem(Score score,
+        Dictionary<(Guid Staff, int Measure), Context> contexts,
+        Dictionary<int, List<(int Tick, double X)>> spacing, List<int> numbers,
+        double x, double y, double width, double height, double sp)
     {
-        var rStaves = new List<RenderedStaff>();
+        // Stretch only the note areas to fill the line; headers keep their size.
+        var headers = numbers.Select((n, i) => HeaderWidth(score, contexts, n, i == 0) * sp).ToList();
+        double natural = numbers.Sum(n => spacing[n][^1].X) * sp;
+        double stretch = Math.Max(0.1, (width - headers.Sum()) / natural);
+
+        var staves = new List<RenderedStaff>();
         double staffY = y;
-
-        // Compute measure widths for this system (stretch to fill usableW)
-        var mWidths = ComputeMeasureWidths(sysLayout.MeasureNumbers, score, sp, usableW);
-
-        foreach (var part in score.Parts)
-        foreach (var staff in part.Staves)
+        foreach (var staff in score.Parts.SelectMany(p => p.Staves))
         {
-            var rStaff = BuildStaff(staff, sysLayout.MeasureNumbers, mWidths,
-                x, staffY, sp, score);
-            rStaves.Add(rStaff);
-            staffY += partH;
+            var measures = new List<RenderedMeasure>();
+            var curves   = new List<List<RenderedSlur>>(); // parallel to measures; filled below
+            double mx = x;
+            for (int i = 0; i < numbers.Count; i++)
+            {
+                int n = numbers[i];
+                double w = headers[i] + spacing[n][^1].X * sp * stretch;
+                var list = new List<RenderedSlur>();
+                measures.Add(BuildMeasure(contexts[(staff.Id, n)], n, mx, staffY, w, headers[i], sp, stretch,
+                    spacing[n], i == 0, list));
+                curves.Add(list);
+                mx += w;
+            }
+            AddSlursAndTies(staff, measures, curves, sp);
+            staves.Add(new RenderedStaff { StaffId = staff.Id, Y = staffY, Height = StaffHeight * sp, Measures = measures });
+            staffY += (StaffHeight + StaffGap) * sp;
         }
 
         return new RenderedSystem
         {
-            X = x, Y = y, Width = usableW,
-            Height = staffY - y,
-            FirstMeasure = sysLayout.MeasureNumbers[0],
-            LastMeasure  = sysLayout.MeasureNumbers[^1],
-            Staves = rStaves
-        };
-    }
-
-    private Dictionary<int, double> ComputeMeasureWidths(List<int> measureNumbers,
-        Score score, double sp, double usableW)
-    {
-        bool isFirst = true;
-        var rawWidths = new Dictionary<int, double>();
-        double totalRaw = 0;
-        foreach (int mNum in measureNumbers)
-        {
-            double w = EstimateMeasureWidth(score, mNum, sp, isFirst);
-            rawWidths[mNum] = w;
-            totalRaw += w;
-            isFirst = false;
-        }
-
-        // Stretch to fill usable width
-        double scale = totalRaw > 0 ? usableW / totalRaw : 1;
-        var result = new Dictionary<int, double>();
-        foreach (var kvp in rawWidths)
-            result[kvp.Key] = kvp.Value * scale;
-        return result;
-    }
-
-    // ── Staff ─────────────────────────────────────────────────────────
-
-    private RenderedStaff BuildStaff(Staff staff, List<int> measureNumbers,
-        Dictionary<int, double> mWidths, double startX, double y, double sp, Score score)
-    {
-        var rMeasures = new List<RenderedMeasure>();
-        double x = startX;
-        bool isFirst = true;
-
-        KeySignature currentKey = score.InitialKeySignature;
-        TimeSignature currentTs = score.InitialTimeSignature;
-        Clef currentClef = staff.DefaultClef;
-
-        foreach (int mNum in measureNumbers)
-        {
-            double w = mWidths.TryGetValue(mNum, out var mw) ? mw : sp * 8;
-            var measure = staff.GetMeasure(mNum);
-
-            if (measure?.KeySignatureChange.HasValue == true) currentKey = measure.KeySignatureChange.Value;
-            if (measure?.ClefChange.HasValue == true)         currentClef = measure.ClefChange.Value;
-            TimeSignature ts = measure?.TimeSignature ?? currentTs;
-
-            var rMeasure = BuildMeasure(measure, mNum, x, y, w, sp,
-                currentClef, currentKey, ts, isFirst, staff.Id);
-            rMeasures.Add(rMeasure);
-
-            x += w;
-            isFirst = false;
-            currentTs = ts;
-        }
-
-        return new RenderedStaff
-        {
-            StaffId = staff.Id,
-            Y = y,
-            Height = (StaffLines - 1) * sp,
-            Measures = rMeasures
+            X = x, Y = y, Width = width, Height = height,
+            FirstMeasure = numbers[0], LastMeasure = numbers[^1], Staves = staves
         };
     }
 
     // ── Measure ───────────────────────────────────────────────────────
 
-    private RenderedMeasure BuildMeasure(Measure? measure, int mNum,
-        double x, double y, double w, double sp,
-        Clef clef, KeySignature key, TimeSignature ts,
-        bool isFirst, Guid staffId)
+    private static RenderedMeasure BuildMeasure(Context c, int number, double x, double y, double w,
+        double headerWidth, double sp, double stretch, List<(int Tick, double X)> spacing,
+        bool systemStart, List<RenderedSlur> curves)
     {
-        // Header decorations: clef, key sig, time sig
-        double headerX = x + 2;
-        if (isFirst)
+        var (clefW, keyW, timeW) = HeaderWidths(c, systemStart);
+        double clefX = x + HeaderPadding * sp;
+        double notesX = x + headerWidth;
+        var columns = spacing.Select(col => (col.Tick, X: notesX + col.X * sp * stretch)).ToList();
+
+        double XAt(int tick)
         {
-            headerX += ClefWidth  * sp / LineSpacing;
-            headerX += Math.Abs(key.Fifths) * KeySigWidth * sp / LineSpacing;
-            headerX += TimeSigWidth * sp / LineSpacing;
+            int i = columns.FindLastIndex(col => col.Tick <= tick);
+            if (i < 0 || i == columns.Count - 1) return columns[^1].X;
+            var (a, b) = (columns[i], columns[i + 1]);
+            return a.X + (b.X - a.X) * (tick - a.Tick) / Math.Max(1, b.Tick - a.Tick);
         }
 
-        var elements = new List<RenderedNoteElement>();
-        var beams    = new List<RenderedBeam>();
-        var hairpins = new List<RenderedHairpin>();
-        var slurs    = new List<RenderedSlur>();
-        var dynamics = new List<RenderedDynamic>();
-        var tempos   = new List<RenderedTempo>();
-
-        // Note area (where noteheads live, to the right of the clef/key/time header).
-        double noteAreaW = x + w - headerX - 4;
-
-        if (measure is not null)
-        {
-            // Note positions (proportional within measure). Scale by the larger of
-            // the time-signature capacity and the actual content span so an
-            // over-full measure compresses its notes instead of spilling past the
-            // bar line (a safety net — note entry also flows across measures).
-            int capacity = measure.TimeSignature.TicksPerMeasure;
-            int contentSpan = measure.Notes.Count > 0
-                ? measure.Notes.Max(n => n.TickOffset + n.Duration.Ticks) : 0;
-            int totalTicks = Math.Max(capacity, contentSpan);
-            double tickWidth = totalTicks > 0 ? noteAreaW / totalTicks : noteAreaW;
-
-            // Place notes
-            var beamGroups = new Dictionary<int, List<(RenderedNoteElement elem, double stemX)>>();
-
-            foreach (var note in measure.Notes.OrderBy(n => n.TickOffset))
-            {
-                double nx = headerX + note.TickOffset * tickWidth + tickWidth * 0.5;
-
-                int pos    = note.StaffPosition;
-                double ny  = y + NoteY(pos, sp);
-                var (lc, above) = LedgerLines(pos);
-
-                StemDirection stemDir = note.Stem == StemDirection.Auto
-                    ? (pos >= 5 ? StemDirection.Down : StemDirection.Up)
-                    : note.Stem;
-
-                bool stemNone = note.Duration.Value == NoteValue.Whole || note.IsRest;
-                double stemEndY = stemNone ? ny : (stemDir == StemDirection.Up
-                    ? ny - StemLength * sp
-                    : ny + StemLength * sp);
-
-                var elem = new RenderedNoteElement
-                {
-                    NoteId          = note.Id,
-                    X               = nx, Y = ny,
-                    StaffPosition   = pos,
-                    TickOffset      = note.TickOffset,
-                    DurationTicks   = note.Duration.Ticks,
-                    IsRest          = note.IsRest,
-                    NeedsLedgerLines = lc > 0,
-                    LedgerLineCount  = lc,
-                    LedgerLinesAbove = above,
-                    NoteValue        = note.Duration.Value,
-                    Dots             = note.Duration.Dots,
-                    Stem             = stemNone ? StemDirection.None : stemDir,
-                    StemEndY         = stemEndY,
-                    BeamGroup        = note.BeamGroup,
-                    IsBeamStart      = note.IsBeamStart,
-                    IsBeamEnd        = note.IsBeamEnd,
-                    ShowAccidental   = note.ShowAccidental,
-                    Accidental       = note.Pitch?.Accidental ?? Accidental.Natural,
-                    Articulation     = note.Articulation,
-                    Hand             = note.Hand,
-                    Lyrics           = note.Lyrics
-                        .Select(l => (l.Verse, l.Text, l.Syllable)).ToList(),
-                    ChordPositions   = note.ChordNotes
-                        .Select(cp => (PitchToStaffPosition(cp, clef), false, cp.Accidental))
-                        .ToList()
-                };
-                elements.Add(elem);
-
-                // Collect beam groups
-                if (note.BeamGroup > 0)
-                {
-                    if (!beamGroups.TryGetValue(note.BeamGroup, out var grp))
-                    {
-                        grp = new List<(RenderedNoteElement, double)>();
-                        beamGroups[note.BeamGroup] = grp;
-                    }
-                    grp.Add((elem, nx));
-                }
-            }
-
-            // Build beams
-            foreach (var (_, grp) in beamGroups)
-            {
-                if (grp.Count < 2) continue;
-                var first = grp[0];
-                var last  = grp[^1];
-                double beamY = first.elem.StemEndY; // use first note's stem tip
-                beams.Add(new RenderedBeam
-                {
-                    StartX = first.stemX, StartY = beamY,
-                    EndX   = last.stemX,  EndY   = last.elem.StemEndY,
-                    BeamLevel = 0
-                });
-                // Sixteenth sub-beams
-                if (grp[0].elem.NoteValue == NoteValue.Sixteenth)
-                {
-                    beams.Add(new RenderedBeam
-                    {
-                        StartX = first.stemX, StartY = beamY + (first.elem.Stem == StemDirection.Up ? BeamThickness * 2 : -BeamThickness * 2),
-                        EndX   = last.stemX,  EndY   = last.elem.StemEndY + (last.elem.Stem == StemDirection.Up ? BeamThickness * 2 : -BeamThickness * 2),
-                        BeamLevel = 1
-                    });
-                }
-            }
-
-            // Dynamics
-            double bottomY = y + (StaffLines - 1) * sp + sp * 1.5;
-            foreach (var dyn in measure.Dynamics)
-            {
-                double dx = headerX + dyn.TickOffset * tickWidth;
-                dynamics.Add(new RenderedDynamic { Symbol = dyn.Symbol, X = dx, Y = bottomY });
-            }
-
-            // Hairpins
-            foreach (var hp in measure.Hairpins)
-            {
-                double hx1 = headerX + hp.StartTick * tickWidth;
-                double hx2 = headerX + hp.EndTick   * tickWidth;
-                hairpins.Add(new RenderedHairpin
-                {
-                    StartX = hx1, EndX = hx2,
-                    Y = bottomY + sp,
-                    Type = hp.Type
-                });
-            }
-
-            // Slurs
-            foreach (var slur in measure.Slurs)
-            {
-                var startElem = elements.FirstOrDefault(e => e.NoteId == slur.StartNoteId);
-                var endElem   = elements.FirstOrDefault(e => e.NoteId == slur.EndNoteId);
-                if (startElem is null || endElem is null) continue;
-
-                bool curvesUp = slur.Direction == CurveDirection.Down ||
-                               (slur.Direction == CurveDirection.Auto &&
-                                startElem.Stem == StemDirection.Up);
-                double curveY = curvesUp ? startElem.Y - sp * 1.5 : startElem.Y + sp * 1.5;
-                slurs.Add(new RenderedSlur
-                {
-                    StartX = startElem.X, StartY = startElem.Y,
-                    EndX   = endElem.X,   EndY   = endElem.Y,
-                    Cp1X   = startElem.X + (endElem.X - startElem.X) * 0.25, Cp1Y = curveY,
-                    Cp2X   = startElem.X + (endElem.X - startElem.X) * 0.75, Cp2Y = curveY,
-                    CurvesUp = curvesUp
-                });
-            }
-
-            // Tempo markings
-            foreach (var tempo in measure.TempoMarkings)
-            {
-                tempos.Add(new RenderedTempo
-                {
-                    Text = tempo.Text, BPM = tempo.BPM,
-                    X = x + 2, Y = y - sp * 1.8
-                });
-            }
-        }
+        var measure  = c.Source;
+        var elements = (measure?.Notes ?? []).OrderBy(n => n.TickOffset)
+            .Select(n => BuildElement(n, c.Clef, XAt(n.TickOffset), y, sp)).ToList();
+        double below = y + (StaffHeight + 1.8) * sp;
 
         return new RenderedMeasure
         {
-            MeasureNumber     = mNum,
+            MeasureNumber     = number,
             X = x, Width = w,
-            NotesStartX       = headerX,
-            NotesEndX         = headerX + noteAreaW,
+            NotesStartX       = notesX,
+            NotesEndX         = x + w,
+            ClefX             = clefX,
+            KeySignatureX     = clefX + clefW * sp,
+            TimeSignatureX    = clefX + (clefW + keyW) * sp,
+            CancelledFifths   = c.KeyChanged ? c.CancelledFifths : 0,
+            Columns           = columns,
             StartBarline      = measure?.StartBarline ?? BarlineType.Single,
             EndBarline        = measure?.EndBarline   ?? BarlineType.Single,
-            ShowClef          = isFirst,
-            ShowTimeSignature = isFirst,
-            ShowKeySignature  = isFirst && key.Fifths != 0,
-            TimeSignature     = measure?.TimeSignature ?? ts,
-            KeySignature      = key,
-            ClefType          = clef.Type,
+            ShowClef          = clefW > 0,
+            ShowTimeSignature = timeW > 0,
+            ShowKeySignature  = keyW > 0,
+            TimeSignature     = c.Time,
+            KeySignature      = c.Key,
+            ClefType          = c.Clef.Type,
             Elements          = elements,
-            Beams             = beams,
-            Hairpins          = hairpins,
-            Slurs             = slurs,
-            Dynamics          = dynamics,
-            TempoMarkings     = tempos
+            Beams             = BuildBeams(elements, sp),
+            Slurs             = curves,
+            Dynamics          = (measure?.Dynamics ?? []).Select(d => new RenderedDynamic
+                { Symbol = d.Symbol, X = XAt(d.TickOffset) - NoteHeadRx * sp, Y = below }).ToList(),
+            Hairpins          = (measure?.Hairpins ?? []).Select(h => new RenderedHairpin
+                { StartX = XAt(h.StartTick), EndX = XAt(h.EndTick), Y = below + sp, Type = h.Type }).ToList(),
+            TempoMarkings     = (measure?.TempoMarkings ?? []).Select(t => new RenderedTempo
+                { Text = t.Text, BPM = t.BPM, X = x + HeaderPadding * sp, Y = y - sp * 3.4 }).ToList()
         };
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────
-
-    private static double NoteY(int staffPosition, double sp) =>
-        (9 - staffPosition) * (sp / 2.0);
-
-    private static (int count, bool above) LedgerLines(int pos)
+    private static RenderedNoteElement BuildElement(Note note, Clef clef, double x, double y, double sp)
     {
-        if (pos <= 0)  return ((Math.Abs(pos) + 1) / 2, false);
-        if (pos > 9)   return ((pos - 9 + 1) / 2, true);
-        return (0, false);
+        // Derived from pitch and clef, so files opened without an editor also draw correctly.
+        int pos = note.Pitch is { } pitch ? PitchToStaffPosition(pitch, clef) : note.IsRest ? 5 : note.StaffPosition;
+        var chord = note.ChordNotes.Select(p => PitchToStaffPosition(p, clef)).ToList();
+        int high = chord.Append(pos).Max(), low = chord.Append(pos).Min();
+        double Y(int p) => y + (9 - p) * sp / 2.0;
+
+        bool hasStem = !note.IsRest && note.Duration.Value < NoteValue.Whole;
+        var stem = !hasStem ? StemDirection.None
+            : note.Stem is StemDirection.Up or StemDirection.Down && (note.BeamGroup > 0 || chord.Count == 0) ? note.Stem
+            : high + low >= 10 ? StemDirection.Down : StemDirection.Up;
+        bool up = stem == StemDirection.Up;
+        double rx = NoteHeadRx * sp;
+
+        // Neighbouring steps cannot share a column: push every second one to the other side.
+        var inColumn = new HashSet<int> { pos };
+        var chordX = new List<double>();
+        foreach (int p in chord)
+        {
+            bool clash = inColumn.Contains(p - 1) || inColumn.Contains(p + 1);
+            if (!clash) inColumn.Add(p);
+            chordX.Add(clash ? x + (stem == StemDirection.Down ? -2 : 2) * rx : x);
+        }
+
+        int ledgers = RenderedNoteElement.LedgerPositions(pos).Count();
+        return new RenderedNoteElement
+        {
+            NoteId           = note.Id,
+            X = x, Y = Y(pos),
+            StaffPosition    = pos,
+            TickOffset       = note.TickOffset,
+            DurationTicks    = note.Duration.Ticks,
+            IsRest           = note.IsRest,
+            NeedsLedgerLines = ledgers > 0 && !note.IsRest,
+            LedgerLineCount  = ledgers,
+            LedgerLinesAbove = pos > 9,
+            NoteValue        = note.Duration.Value,
+            Dots             = note.Duration.Dots,
+            Stem             = stem,
+            StemX            = up ? x + rx : x - rx,
+            StemStartY       = up ? Y(low) : Y(high),
+            StemEndY         = !hasStem ? Y(pos) : up ? Y(high) - StemLength * sp : Y(low) + StemLength * sp,
+            BeamGroup        = note.BeamGroup,
+            IsBeamStart      = note.IsBeamStart,
+            IsBeamEnd        = note.IsBeamEnd,
+            ShowAccidental   = note.ShowAccidental,
+            Accidental       = note.Pitch?.Accidental ?? Accidental.Natural,
+            Articulation     = note.Articulation,
+            Hand             = note.Hand,
+            Lyrics           = note.Lyrics.Select(l => (l.Verse, l.Text, l.Syllable)).ToList(),
+            ChordPositions   = note.ChordNotes.Select((p, i) =>
+                (chord[i], note.ChordShowAccidentals.ElementAtOrDefault(i), p.Accidental)).ToList(),
+            ChordX           = chordX
+        };
     }
 
-    /// <summary>
-    /// Converts a pitch to a staff position (1 = bottom line, 9 = top line)
-    /// for the given clef, using diatonic distance from the clef's bottom-line reference note.
-    /// </summary>
+    // ── Beams ─────────────────────────────────────────────────────────
+
+    /// <summary>One straight beam per group; stems are lengthened or shortened to meet it.</summary>
+    private static List<RenderedBeam> BuildBeams(List<RenderedNoteElement> elements, double sp)
+    {
+        var beams = new List<RenderedBeam>();
+        foreach (var grouping in elements.Where(e => e.BeamGroup > 0).GroupBy(e => e.BeamGroup))
+        {
+            var group = grouping.ToList();
+            if (group.Count < 2) continue;
+            var (first, last) = (group[0], group[^1]);
+            double toHead = first.Stem == StemDirection.Up ? 1 : -1; // direction from beam to notehead
+
+            double rise = Math.Clamp(last.StemEndY - first.StemEndY, -MaxBeamSlope * sp, MaxBeamSlope * sp);
+            double slope = rise / Math.Max(1, last.StemX - first.StemX);
+            double Line(RenderedNoteElement e) => first.StemEndY + slope * (e.StemX - first.StemX);
+
+            // Move the whole beam away from the notes until the shortest stem is long enough.
+            int levels = group.Max(BeamCount);
+            double needed = (MinBeamedStem + (levels - 1) * BeamSpacing) * sp;
+            double shift = group.Max(e => needed - (HeadNearBeam(e, sp) - Line(e)) * toHead);
+            double offset = shift > 0 ? -shift * toHead : 0;
+            foreach (var e in group) e.StemEndY = Line(e) + offset;
+
+            for (int level = 0; level < levels; level++)
+            {
+                double dy = toHead * (level * BeamSpacing + BeamThickness / 2) * sp;
+                void Add(double x1, double x2) => beams.Add(new RenderedBeam
+                {
+                    StartX = x1, StartY = first.StemEndY + slope * (x1 - first.StemX) + dy,
+                    EndX   = x2, EndY   = first.StemEndY + slope * (x2 - first.StemX) + dy,
+                    BeamLevel = level, Thickness = BeamThickness * sp
+                });
+
+                // Join each run of notes short enough for this level; a lone one gets a stub.
+                for (int i = 0; i < group.Count; i++)
+                {
+                    if (BeamCount(group[i]) <= level) continue;
+                    int end = i;
+                    while (end + 1 < group.Count && BeamCount(group[end + 1]) > level) end++;
+                    if (end > i) Add(group[i].StemX, group[end].StemX);
+                    else if (i > 0) Add(group[i].StemX - sp, group[i].StemX);
+                    else Add(group[i].StemX, group[i].StemX + sp);
+                    i = end;
+                }
+            }
+        }
+        return beams;
+    }
+
+    /// <summary>Y of the chord notehead closest to the beam.</summary>
+    private static double HeadNearBeam(RenderedNoteElement e, double sp)
+    {
+        var positions = e.ChordPositions.Select(c => c.StaffPosition).Append(e.StaffPosition);
+        int nearest = e.Stem == StemDirection.Up ? positions.Max() : positions.Min();
+        return e.Y - (nearest - e.StaffPosition) * sp / 2.0;
+    }
+
+    private static int BeamCount(RenderedNoteElement e) => e.NoteValue switch
+    {
+        NoteValue.Eighth => 1, NoteValue.Sixteenth => 2, NoteValue.ThirtySecond => 3, NoteValue.SixtyFourth => 4, _ => 0
+    };
+
+    // ── Slurs and ties ────────────────────────────────────────────────
+
+    /// <summary>Draws curves within one system. A curve leaving or entering the system is
+    /// drawn up to its edge, so slurs and ties survive line breaks.</summary>
+    private static void AddSlursAndTies(Staff staff, List<RenderedMeasure> measures,
+        List<List<RenderedSlur>> output, double sp)
+    {
+        var here = measures.SelectMany((m, i) => m.Elements.Select(e => (Element: e, Index: i)))
+            .ToDictionary(t => t.Element.NoteId);
+        var order = staff.Measures.OrderBy(m => m.Number)
+            .SelectMany(m => m.Notes.OrderBy(n => n.TickOffset)).ToList();
+        var known = order.Select(n => n.Id).ToHashSet();
+
+        void Curve(Guid from, Guid to, CurveDirection direction, bool tie, int positionOffset = 0)
+        {
+            bool hasStart = here.TryGetValue(from, out var start), hasEnd = here.TryGetValue(to, out var end);
+            if (!hasStart && !hasEnd) return;
+            var anchor = hasStart ? start.Element : end.Element;
+            // By convention the curve goes on the notehead side, opposite the stem.
+            bool up = direction == CurveDirection.Up ||
+                      (direction == CurveDirection.Auto && anchor.Stem != StemDirection.Up);
+            double side = up ? -1 : 1;
+            double gap = side * sp * (tie ? 0.5 : 0.9) - positionOffset * sp / 2;
+            double inset = tie ? NoteHeadRx * sp : 0;
+            double x1 = hasStart ? start.Element.X + inset : measures[0].NotesStartX;
+            double x2 = hasEnd ? end.Element.X - inset : measures[^1].NotesEndX;
+            double y1 = (hasStart ? start.Element.Y : end.Element.Y) + gap;
+            double y2 = (hasEnd ? end.Element.Y : start.Element.Y) + gap;
+            double height = side * Math.Min(sp * (tie ? 0.9 : 2.2), sp * 0.5 + (x2 - x1) * 0.12);
+            output[hasStart ? start.Index : 0].Add(new RenderedSlur
+            {
+                StartX = x1, StartY = y1, EndX = x2, EndY = y2,
+                Cp1X = x1 + (x2 - x1) * 0.25, Cp1Y = y1 + height,
+                Cp2X = x1 + (x2 - x1) * 0.75, Cp2Y = y2 + height,
+                CurvesUp = up, IsTie = tie
+            });
+        }
+
+        foreach (var slur in staff.Measures.SelectMany(m => m.Slurs))
+            if (slur.StartNoteId != slur.EndNoteId && known.Contains(slur.StartNoteId) && known.Contains(slur.EndNoteId))
+                Curve(slur.StartNoteId, slur.EndNoteId, slur.Direction, tie: false);
+
+        for (int i = 0; i + 1 < order.Count; i++)
+        {
+            var (a, b) = (order[i], order[i + 1]);
+            if (!a.IsTiedTo || a.Pitch is not { } pa || b.Pitch is not { } pb || pa.MidiNumber != pb.MidiNumber) continue;
+            Curve(a.Id, b.Id, CurveDirection.Auto, tie: true);
+            foreach (var p in a.ChordNotes.Where(b.ChordNotes.Contains))
+            {
+                int steps = 7 * (p.Octave - pa.Octave) + (int)p.Name - (int)pa.Name;
+                Curve(a.Id, b.Id, steps > 0 ? CurveDirection.Up : CurveDirection.Down, tie: true, steps);
+            }
+        }
+    }
+
+    /// <summary>Staff position (1 = bottom line, 9 = top line) of a written pitch.</summary>
     private static int PitchToStaffPosition(Pitch pitch, Clef clef)
     {
-        var bottomRef = Pitch.FromMidi(clef.BottomLineMidi);
-        int diatonicSteps = 7 * (pitch.Octave - bottomRef.Octave)
-                          + (int)pitch.Name - (int)bottomRef.Name;
-        return 1 + diatonicSteps;
-    }
-
-    private sealed class SystemLayout
-    {
-        public List<int> MeasureNumbers { get; init; } = [];
+        var bottom = Pitch.FromMidi(clef.BottomLineMidi);
+        return 1 + 7 * (pitch.Octave - bottom.Octave) + (int)pitch.Name - (int)bottom.Name;
     }
 }

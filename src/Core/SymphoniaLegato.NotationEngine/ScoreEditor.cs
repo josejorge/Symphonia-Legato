@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.3.0
+// Last edit date: 2026-12-28
+// Version: 1.4.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Models;
@@ -33,6 +33,7 @@ public sealed class ScoreEditor
     {
         Score = score;
         _logger = logger;
+        PostProcess(); // a freshly loaded file carries no derived notation state
     }
 
     public void Execute(IScoreCommand command)
@@ -47,31 +48,16 @@ public sealed class ScoreEditor
         CommandExecuted?.Invoke(this, command.Description);
     }
 
-    /// <summary>Runs beam and accidental processing after any mutation.</summary>
-    private void PostProcess()
-    {
-        var keySig = Score.InitialKeySignature;
-        foreach (var part in Score.Parts)
-        foreach (var staff in part.Staves)
-        foreach (var measure in staff.Measures)
-        {
-            var effectiveKey = measure.KeySignatureChange ?? keySig;
-            BeamCalculator.AssignBeams(measure);
-            AccidentalProcessor.Process(measure, effectiveKey);
-            if (measure.KeySignatureChange.HasValue)
-                keySig = measure.KeySignatureChange.Value;
-
-            // Set stem direction for non-beamed notes
-            foreach (var note in measure.Notes.Where(n => n.BeamGroup == 0))
-                note.Stem = StemDirectionCalculator.Calculate(note);
-        }
-    }
+    /// <summary>Re-derives beams, stems, accidentals and staff positions. Runs after every
+    /// mutation, undo and redo included.</summary>
+    private void PostProcess() => ScorePostProcessor.Process(Score);
 
     public void Undo()
     {
         if (!CanUndo) return;
         var command = _undoStack.Pop();
         command.Undo(Score);
+        PostProcess();
         _redoStack.Push(command);
         IsDirty = true;
         _logger.LogDebug("Undone: {Command}", command.Description);
@@ -83,6 +69,7 @@ public sealed class ScoreEditor
         if (!CanRedo) return;
         var command = _redoStack.Pop();
         command.Execute(Score);
+        PostProcess();
         _undoStack.Push(command);
         IsDirty = true;
         _logger.LogDebug("Redone: {Command}", command.Description);
@@ -109,6 +96,16 @@ public sealed class ScoreEditor
     public void AddNote(Guid staffId, int measureNumber, Note note) =>
         Execute(new AddNoteCommand(staffId, measureNumber, note));
 
+    /// <summary>Inserts a note before position <paramref name="index"/> in the measure.</summary>
+    public void InsertNote(Guid staffId, int measureNumber, int index, Note note) =>
+        Execute(new AddNoteCommand(staffId, measureNumber, note, index));
+
+    public void SetPitches(Guid staffId, int measureNumber, Guid noteId, Pitch pitch, IReadOnlyList<Pitch> chordNotes) =>
+        Execute(new SetPitchesCommand(staffId, measureNumber, noteId, pitch, chordNotes));
+
+    public void SetTie(Guid staffId, int measureNumber, Guid noteId, bool tied) =>
+        Execute(new SetTieCommand(staffId, measureNumber, noteId, tied));
+
     /// <summary>Stacks an extra pitch onto an existing note (chord entry). No-op if the
     /// note is a rest or already has that pitch — see <see cref="AddChordPitchCommand"/>.</summary>
     public void AddChordPitch(Guid staffId, int measureNumber, Guid noteId, Pitch pitch) =>
@@ -117,8 +114,18 @@ public sealed class ScoreEditor
     public void DeleteNote(Guid staffId, int measureNumber, Guid noteId) =>
         Execute(new DeleteNoteCommand(staffId, measureNumber, noteId));
 
-    public void ChangeTimeSignature(int measureNumber, TimeSignature timeSig) =>
+    /// <summary>Changes the meter from a measure onward. Returns false, changing nothing,
+    /// if an affected measure already holds more music than the new meter allows.</summary>
+    public bool ChangeTimeSignature(int measureNumber, TimeSignature timeSig)
+    {
+        if (ChangeTimeSignatureCommand.Affected(Score, measureNumber)
+            .Any(m => m.UsedTicks > timeSig.TicksPerMeasure)) return false;
         Execute(new ChangeTimeSignatureCommand(measureNumber, timeSig));
+        return true;
+    }
+
+    public void ChangeClef(Guid staffId, int measureNumber, Clef clef) =>
+        Execute(new ChangeClefCommand(staffId, measureNumber, clef));
 
     public void ChangeKeySignature(int measureNumber, KeySignature keySig) =>
         Execute(new ChangeKeySignatureCommand(measureNumber, keySig));
@@ -132,8 +139,17 @@ public sealed class ScoreEditor
     /// <summary>Transposes every note in the score by <paramref name="semitones"/> (chromatic).
     /// Whole-score only — there's no multi-note selection to transpose a range yet
     /// (see docs/TODO.md).</summary>
-    public void Transpose(int semitones) =>
+    /// <returns>False, changing nothing, if any note would leave the MIDI range 0–127.</returns>
+    public bool Transpose(int semitones)
+    {
+        bool outOfRange = Score.Parts.SelectMany(p => p.Staves).SelectMany(s => s.Measures)
+            .SelectMany(m => m.Notes)
+            .SelectMany(n => n.Pitch is { } p ? n.ChordNotes.Prepend(p) : n.ChordNotes)
+            .Any(p => p.MidiNumber + semitones is < 0 or > 127);
+        if (outOfRange) return false;
         Execute(new TransposeScoreCommand(semitones));
+        return true;
+    }
 
     // ── Notation helpers ──────────────────────────────────────────────
 

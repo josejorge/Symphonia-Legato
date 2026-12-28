@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.2.0
+// Last edit date: 2026-12-28
+// Version: 2.0.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,8 +14,17 @@ using SymphoniaLegato.NotationEngine;
 
 namespace SymphoniaLegato.Desktop.ViewModels;
 
+/// <summary>
+/// Drives note entry, selection and navigation on the score.
+/// <para>The insertion point ("caret") is always right after the selected note. With no
+/// note selected it is <see cref="_caretIndex"/> in the selected measure, or the end of
+/// that measure when that is null.</para>
+/// </summary>
 public sealed partial class ScoreEditorViewModel : ViewModelBase
 {
+    private const double MinZoom = 0.25, MaxZoom = 8.0, ZoomStep = 1.25;
+    private const int MaxMidi = 127;
+
     private readonly ILayoutEngine _layout;
     private readonly IPlaybackEngine _playback;
 
@@ -26,7 +35,8 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     /// <summary>Absolute domain tick of the playback cursor; &lt; 0 = hidden.</summary>
     [ObservableProperty] private double _playbackTick = -1.0;
 
-    // Input state
+    // Input state. The toolbar toggles bind to these directly; they must not also carry
+    // a toggle command, or one click flips the value twice and nothing happens.
     [ObservableProperty] private Duration _selectedDuration = Duration.Quarter;
     [ObservableProperty] private bool _inputRest;
     [ObservableProperty] private bool _dotted;
@@ -37,18 +47,18 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     // Accidental override (applied to the next entered note, then cleared)
     [ObservableProperty] private Accidental? _accidentalOverride;
 
-    // Slur/tie entry state
+    /// <summary>True while the user is choosing where a slur ends.</summary>
     [ObservableProperty] private bool _enteringSlur;
-    [ObservableProperty] private bool _enteringTie;
+    private Guid? _slurStart;
 
     // Selection
     [ObservableProperty] private Guid? _selectedNoteId;
     [ObservableProperty] private int _selectedMeasure = 1;
     [ObservableProperty] private Guid _selectedStaffId;
 
-    // Current effective key/clef for note entry
-    private KeySignature _activeKeySig = KeySignature.CMajor;
-    private Clef _activeClef = Clef.Treble;
+    /// <summary>Insertion index when nothing is selected, e.g. after deleting a measure's
+    /// first note. Null = end of the measure.</summary>
+    private int? _caretIndex;
 
     public Hand SelectedHand => SelectedHandIndex switch
     {
@@ -60,11 +70,76 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     /// <summary>Raised when a note is selected, carrying its absolute tick so playback can start there.</summary>
     public event EventHandler<double>? PlaybackStartTickChanged;
 
+    /// <summary>A short message for the status bar, e.g. why an edit was refused.</summary>
+    public event EventHandler<string>? StatusReported;
+
     public ScoreEditorViewModel(ILayoutEngine layout, IPlaybackEngine playback)
     {
         _layout = layout;
         _playback = playback;
     }
+
+    private void Report(string message) => StatusReported?.Invoke(this, message);
+
+    // ── Loading ───────────────────────────────────────────────────────
+
+    /// <summary>Shows a score and resets everything that referred to the previous one.</summary>
+    public void Initialize(ScoreEditor editor)
+    {
+        if (Editor is not null) Editor.ScoreChanged -= OnScoreChanged;
+        Editor = editor;
+        Editor.ScoreChanged += OnScoreChanged;
+
+        _slurStart         = null;
+        EnteringSlur       = false;
+        AccidentalOverride = null;
+        _caretIndex        = null;
+        SelectedNoteId     = null;
+        SelectedMeasure    = 1;
+        SelectedStaffId    = editor.Score.Parts.SelectMany(p => p.Staves).FirstOrDefault()?.Id ?? Guid.Empty;
+        DisarmPlayback();
+        RefreshLayout();
+    }
+
+    private void OnScoreChanged(object? sender, EventArgs e)
+    {
+        // Undo, redo or deleting a measure can remove what was selected.
+        if (SelectedNoteId is not null && FindSelected() is null)
+        {
+            SelectedNoteId = null;
+            _caretIndex = null;
+        }
+        if (Editor is { } editor)
+            SelectedMeasure = Math.Clamp(SelectedMeasure, 1, Math.Max(1, editor.Score.TotalMeasures));
+        RefreshLayout();
+    }
+
+    private void RefreshLayout()
+    {
+        if (Editor is null) return;
+        LayoutResult = _layout.ComputeLayout(Editor.Score, new LayoutOptions { Zoom = Zoom });
+    }
+
+    // ── Lookups ───────────────────────────────────────────────────────
+
+    private List<Staff> Staves => Editor?.Score.Parts.SelectMany(p => p.Staves).ToList() ?? [];
+
+    private Staff? CurrentStaff => Staves.FirstOrDefault(s => s.Id == SelectedStaffId) ?? Staves.FirstOrDefault();
+
+    /// <summary>Every note and rest of a staff in playing order.</summary>
+    private static List<(Measure Measure, Note Note)> InOrder(Staff staff) =>
+        staff.Measures.OrderBy(m => m.Number)
+            .SelectMany(m => m.Notes.OrderBy(n => n.TickOffset).Select(n => (m, n))).ToList();
+
+    private (Measure Measure, Note Note)? FindSelected()
+    {
+        if (SelectedNoteId is not { } id || CurrentStaff is not { } staff) return null;
+        foreach (var item in InOrder(staff))
+            if (item.Note.Id == id) return item;
+        return null;
+    }
+
+    // ── Selection ─────────────────────────────────────────────────────
 
     /// <summary>
     /// Selects a note and arms "play from here": shows the cursor at the note and
@@ -72,319 +147,495 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     /// </summary>
     public void SelectNote(Guid staffId, int measureNumber, Guid noteId)
     {
-        SelectedNoteId  = noteId;
-        SelectedMeasure = measureNumber;
-        SelectedStaffId = staffId;
+        SetSelection(staffId, measureNumber, noteId);
 
         double tick = AbsoluteTickOf(staffId, measureNumber, noteId);
         if (tick < 0) return;
-        PlaybackTick = tick;                              // stationary cursor at the note
-        PlaybackStartTickChanged?.Invoke(this, tick);     // arm play-from-here
+        if (_playback.State != PlaybackState.Playing) PlaybackTick = tick; // stationary cursor
+        PlaybackStartTickChanged?.Invoke(this, tick);                      // arm play-from-here
+    }
+
+    /// <summary>A mouse click on a note: selects it, and finishes a slur in progress.</summary>
+    public void ClickNote(Guid staffId, int measureNumber, Guid noteId)
+    {
+        SelectNote(staffId, measureNumber, noteId);
+        if (!EnteringSlur) return;
+        if (_slurStart is null)
+        {
+            _slurStart = noteId;
+            Report("Slur: now click the note where it ends");
+        }
+        else if (_slurStart != noteId) EnteringSlur = false; // completes it, see below
+    }
+
+    private void SetSelection(Guid staffId, int measureNumber, Guid? noteId, int? caretIndex = null)
+    {
+        SelectedStaffId = staffId;
+        SelectedMeasure = measureNumber;
+        _caretIndex     = caretIndex;
+        SelectedNoteId  = noteId;
+    }
+
+    /// <summary>After an edit, Space plays from the top again instead of from a note
+    /// that was clicked some time ago.</summary>
+    private void DisarmPlayback()
+    {
+        if (_playback.State != PlaybackState.Playing) PlaybackTick = -1;
+        PlaybackStartTickChanged?.Invoke(this, 0);
     }
 
     private double AbsoluteTickOf(Guid staffId, int measureNumber, Guid noteId)
     {
-        var staff = Editor?.Score.Parts.SelectMany(p => p.Staves)
-            .FirstOrDefault(s => s.Id == staffId);
+        var staff = Staves.FirstOrDefault(s => s.Id == staffId);
         if (staff is null) return -1;
         double acc = 0;
         foreach (var m in staff.Measures.OrderBy(m => m.Number))
         {
             if (m.Number == measureNumber)
-            {
-                var note = m.Notes.FirstOrDefault(n => n.Id == noteId);
-                return note is null ? acc : acc + note.TickOffset;
-            }
+                return acc + (m.Notes.FirstOrDefault(n => n.Id == noteId)?.TickOffset ?? 0);
             acc += m.TimeSignature.TicksPerMeasure;
         }
         return -1;
     }
 
-    public void Initialize(ScoreEditor editor)
+    // ── Keyboard navigation ───────────────────────────────────────────
+
+    /// <summary>Selects the previous (-1) or next (+1) note or rest, across bar lines.</summary>
+    public void MoveSelection(int direction)
     {
-        Editor = editor;
-        Editor.ScoreChanged += (_, _) => RefreshLayout();
-        RefreshLayout();
+        if (CurrentStaff is not { } staff) return;
+        var notes = InOrder(staff);
+        if (notes.Count == 0) return;
+
+        int index = notes.FindIndex(n => n.Note.Id == SelectedNoteId);
+        int target = index >= 0 ? index + direction
+            // Nothing selected: start from the measure the caret is in.
+            : direction > 0 ? notes.FindIndex(n => n.Measure.Number >= SelectedMeasure)
+            : notes.FindLastIndex(n => n.Measure.Number <= SelectedMeasure);
+        if (target < 0 || target >= notes.Count) return;
+        SelectNote(staff.Id, notes[target].Measure.Number, notes[target].Note.Id);
     }
 
-    private void RefreshLayout()
+    /// <summary>Jumps to the first or last note of the staff.</summary>
+    public void SelectEdge(bool last)
     {
-        if (Editor is null) return;
-        var opts = new LayoutOptions { Zoom = Zoom };
-        LayoutResult = _layout.ComputeLayout(Editor.Score, opts);
+        if (CurrentStaff is not { } staff || InOrder(staff) is not { Count: > 0 } notes) return;
+        var (measure, note) = last ? notes[^1] : notes[0];
+        SelectNote(staff.Id, measure.Number, note.Id);
     }
 
-    // ── Mode ─────────────────────────────────────────────────────────
+    /// <summary>Moves to the start of the previous or next measure, even an empty one.</summary>
+    public void MoveMeasure(int direction)
+    {
+        if (CurrentStaff is { } staff && staff.GetMeasure(SelectedMeasure + direction) is { } measure)
+            GoTo(staff, measure, tick: 0);
+    }
+
+    /// <summary>Moves to the staff above (-1) or below (+1), at the same beat.</summary>
+    public void MoveStaff(int direction)
+    {
+        if (CurrentStaff is not { } current) return;
+        int index = Staves.IndexOf(current) + direction;
+        if (index < 0 || index >= Staves.Count || Staves[index].GetMeasure(SelectedMeasure) is not { } measure) return;
+        GoTo(Staves[index], measure, FindSelected()?.Note.TickOffset ?? 0);
+    }
+
+    private void GoTo(Staff staff, Measure measure, int tick)
+    {
+        var note = measure.Notes.OrderBy(n => Math.Abs(n.TickOffset - tick)).FirstOrDefault();
+        if (note is not null) SelectNote(staff.Id, measure.Number, note.Id);
+        else SetSelection(staff.Id, measure.Number, null);
+    }
+
+    // ── Pitch changes ─────────────────────────────────────────────────
+
+    /// <summary>Moves the selected note, with its chord, by staff steps (following the key).</summary>
+    public void StepSelectedPitch(int steps)
+    {
+        if (Editor is null || CurrentStaff is not { } staff || FindSelected() is not { } sel) return;
+        var clef = ScorePostProcessor.ClefAt(staff, sel.Measure.Number);
+        var key  = ScorePostProcessor.KeyAt(Editor.Score, staff, sel.Measure.Number);
+        ChangeSelectedPitch(p => StaffPositionCalculator.FromStaffPosition(
+            StaffPositionCalculator.Calculate(p, clef) + steps, clef, key));
+    }
+
+    /// <summary>Moves the selected note, with its chord, by whole octaves.</summary>
+    public void ShiftSelectedOctave(int octaves) =>
+        ChangeSelectedPitch(p => new Pitch(p.Name, p.Accidental, p.Octave + octaves));
+
+    private void ChangeSelectedPitch(Func<Pitch, Pitch> change)
+    {
+        if (Editor is null || FindSelected() is not { } sel || sel.Note.Pitch is not { } pitch) return;
+        var root  = change(pitch);
+        var chord = sel.Note.ChordNotes.Select(change).ToList();
+        if (chord.Append(root).Any(p => p.MidiNumber is < 0 or > MaxMidi))
+        {
+            Report("That is outside the playable range");
+            return;
+        }
+        Editor.SetPitches(SelectedStaffId, sel.Measure.Number, sel.Note.Id, root, chord);
+        _ = _playback.PreviewNoteAsync(root);
+    }
+
+    // ── Input state ───────────────────────────────────────────────────
 
     [RelayCommand]
     private void ToggleInputMode() => InputMode = !InputMode;
 
-    // ── Duration ──────────────────────────────────────────────────────
+    [RelayCommand]
+    private void SelectDuration(NoteValue value) => SelectedDuration = new Duration(value, Dotted ? 1 : 0);
 
     [RelayCommand]
-    private void SelectDuration(NoteValue value) =>
-        SelectedDuration = new Duration(value, Dotted ? 1 : 0);
+    private void ToggleDot() => Dotted = !Dotted;
 
-    [RelayCommand]
-    private void ToggleDot()
-    {
-        Dotted = !Dotted;
-        SelectedDuration = new Duration(SelectedDuration.Value, Dotted ? 1 : 0);
-    }
+    partial void OnDottedChanged(bool value) =>
+        SelectedDuration = new Duration(SelectedDuration.Value, value ? 1 : 0);
 
     [RelayCommand]
     private void ToggleRest() => InputRest = !InputRest;
 
+    partial void OnInputModeChanged(bool value) =>
+        Report(value ? "Note entry mode" : "Selection mode — press N to enter notes again");
+
+    /// <summary>Arms an accidental for the next note; choosing it again cancels it.</summary>
     [RelayCommand]
-    private void SetAccidentalOverride(Accidental acc)
-    {
-        // Toggle off if already selected
+    private void SetAccidentalOverride(Accidental acc) =>
         AccidentalOverride = AccidentalOverride == acc ? null : acc;
+
+    partial void OnAccidentalOverrideChanged(Accidental? value)
+    {
+        if (value is { } acc) Report($"{acc} armed for the next note");
     }
+
+    /// <summary>Selects a duration by toolbar index (0 = whole … 5 = 32nd). Used by number-key shortcuts.</summary>
+    public void SetDurationByIndex(int index) => SelectDuration(index switch
+    {
+        0 => NoteValue.Whole,
+        1 => NoteValue.Half,
+        3 => NoteValue.Eighth,
+        4 => NoteValue.Sixteenth,
+        5 => NoteValue.ThirtySecond,
+        _ => NoteValue.Quarter
+    });
+
+    // ── Note entry ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Mouse entry. Straight above or below a note builds a chord; between two notes
+    /// inserts; after the last note appends, continuing into the next empty measure.
+    /// </summary>
+    public void EnterNoteAtPosition(Guid staffId, int measureNumber, int staffPosition,
+        Clef clef, KeySignature keySig, int insertIndex = int.MaxValue, Guid? chordNoteId = null)
+    {
+        if (Editor is null || Staves.FirstOrDefault(s => s.Id == staffId) is not { } staff
+            || staff.GetMeasure(measureNumber) is not { } measure) return;
+
+        if (!InputMode)
+        {
+            SetSelection(staffId, measureNumber, null); // just move there
+            return;
+        }
+
+        var written = StaffPositionCalculator.FromStaffPosition(staffPosition, clef, keySig);
+
+        if (chordNoteId is { } chordId && !InputRest)
+        {
+            SetSelection(staffId, measureNumber, chordId);
+            AddChordTone(ApplyAccidental(written));
+            return;
+        }
+
+        bool append = insertIndex >= measure.Notes.Count;
+        Enter(staff, measure, append ? measure.Notes.Count : insertIndex, written,
+            onlyIntoEmptyMeasure: true);
+    }
+
+    /// <summary>
+    /// Keyboard note entry: enter a note by letter name after the caret. Chooses the
+    /// octave nearest the preceding note and honours the key signature.
+    /// </summary>
+    public void EnterNoteByName(NoteName name)
+    {
+        if (Editor is null || CurrentStaff is not { } staff) return;
+        if (!InputMode) { Report("Selection mode — press N to enter notes"); return; }
+        if (staff.GetMeasure(SelectedMeasure) is not { } measure) return;
+
+        int index = FindSelected() is { } sel ? sel.Measure.Notes.IndexOf(sel.Note) + 1
+            : Math.Min(_caretIndex ?? measure.Notes.Count, measure.Notes.Count);
+
+        var clef = ScorePostProcessor.ClefAt(staff, measure.Number);
+        var key  = ScorePostProcessor.KeyAt(Editor.Score, staff, measure.Number);
+        var before = measure.Notes.Take(index).LastOrDefault(n => n.Pitch is not null)
+            ?? InOrder(staff).LastOrDefault(n => n.Measure.Number < measure.Number && n.Note.Pitch is not null).Note;
+
+        Enter(staff, measure, index,
+            InKey(before?.Pitch is { } reference ? NearestPitch(name, reference)
+                : new Pitch(name, Accidental.Natural, DefaultOctave(clef)), key),
+            onlyIntoEmptyMeasure: false);
+    }
+
+    /// <summary>Places the armed duration at an index, or explains why it cannot.</summary>
+    private void Enter(Staff staff, Measure measure, int index, Pitch written, bool onlyIntoEmptyMeasure)
+    {
+        int needed = SelectedDuration.Ticks;
+
+        if (needed > measure.RemainingTicks)
+        {
+            if (index < measure.Notes.Count)
+            {
+                Report($"Measure {measure.Number} has no room for this duration");
+                return;
+            }
+            // At the end of a full measure: carry on in the next one.
+            int next = measure.Number + 1;
+            if (staff.GetMeasure(next) is { } following)
+            {
+                if (needed > following.RemainingTicks || (onlyIntoEmptyMeasure && following.Notes.Count > 0))
+                {
+                    Report($"Measure {measure.Number} is full");
+                    return;
+                }
+            }
+            else if (needed <= measure.TimeSignature.TicksPerMeasure) Editor!.AddMeasures(measure.Number, 1);
+
+            if (staff.GetMeasure(next) is not { } target || needed > target.RemainingTicks)
+            {
+                Report($"This duration does not fit in a {measure.TimeSignature} measure");
+                return;
+            }
+            (measure, index) = (target, 0);
+        }
+
+        var note = new Note { Duration = SelectedDuration, Hand = SelectedHand };
+        if (!InputRest) note.Pitch = ApplyAccidental(written);
+        if (note.Pitch is { MidiNumber: < 0 or > MaxMidi })
+        {
+            Report("That is outside the playable range");
+            return;
+        }
+
+        Editor!.InsertNote(staff.Id, measure.Number, index, note);
+        SetSelection(staff.Id, measure.Number, note.Id);
+        DisarmPlayback();
+        if (note.Pitch is { } entered) _ = _playback.PreviewNoteAsync(entered); // audible feedback
+    }
+
+    /// <summary>
+    /// Chord entry (Shift+letter): stacks a pitch onto the selected note, in the octave
+    /// nearest to it. No-op with nothing selected or on a rest.
+    /// </summary>
+    public void AddPitchToSelectedNote(NoteName name)
+    {
+        if (Editor is null || !InputMode || CurrentStaff is not { } staff
+            || FindSelected() is not { } sel || sel.Note.Pitch is not { } root) return;
+        var key = ScorePostProcessor.KeyAt(Editor.Score, staff, sel.Measure.Number);
+        AddChordTone(ApplyAccidental(InKey(NearestPitch(name, root), key)));
+    }
+
+    private void AddChordTone(Pitch pitch)
+    {
+        if (FindSelected() is not { } sel || sel.Note.Pitch is not { } root) return;
+        if (sel.Note.ChordNotes.Append(root).Any(p => p.MidiNumber == pitch.MidiNumber)) return; // already there
+        if (pitch.MidiNumber is < 0 or > MaxMidi) { Report("That is outside the playable range"); return; }
+        Editor!.AddChordPitch(SelectedStaffId, sel.Measure.Number, sel.Note.Id, pitch);
+        _ = _playback.PreviewNoteAsync(pitch);
+    }
+
+    /// <summary>Uses up the armed accidental, if any.</summary>
+    private Pitch ApplyAccidental(Pitch pitch)
+    {
+        if (AccidentalOverride is not { } acc) return pitch;
+        AccidentalOverride = null;
+        return new Pitch(pitch.Name, acc, pitch.Octave);
+    }
+
+    private static Pitch InKey(Pitch natural, KeySignature key) =>
+        !key.AlteredNotes.Contains(natural.Name.ToString()) ? natural
+            : new Pitch(natural.Name, key.Fifths > 0 ? Accidental.Sharp : Accidental.Flat, natural.Octave);
+
+    private static int DefaultOctave(Clef clef) => clef.Type is ClefType.Bass or ClefType.Tenor ? 3 : 4;
+
+    private static Pitch NearestPitch(NoteName name, Pitch reference) =>
+        new[] { reference.Octave, reference.Octave - 1, reference.Octave + 1 }
+            .Select(octave => new Pitch(name, Accidental.Natural, octave))
+            .MinBy(p => Math.Abs(p.MidiNumber - reference.MidiNumber));
+
+    /// <summary>Deletes the selection and steps back, so typing continues at the same spot.</summary>
+    [RelayCommand]
+    private void DeleteSelectedNote()
+    {
+        if (Editor is null || FindSelected() is not { } sel) return;
+        int index = sel.Measure.Notes.IndexOf(sel.Note);
+        Guid? previous = index > 0 ? sel.Measure.Notes[index - 1].Id : null;
+        Editor.DeleteNote(SelectedStaffId, sel.Measure.Number, sel.Note.Id);
+        SetSelection(SelectedStaffId, sel.Measure.Number, previous, caretIndex: 0);
+        DisarmPlayback();
+    }
+
+    // ── Slur and tie ──────────────────────────────────────────────────
 
     [RelayCommand]
     private void ToggleSlur() => EnteringSlur = !EnteringSlur;
 
+    /// <summary>Abandons a slur in progress. Returns false if there was none.</summary>
+    public bool CancelSlur()
+    {
+        if (!EnteringSlur) return false;
+        _slurStart = null;
+        EnteringSlur = false;
+        Report("Slur cancelled");
+        return true;
+    }
+
+    /// <summary>Turning slur entry on marks the start; turning it off, with another note
+    /// selected, creates the slur. Works the same by mouse and by keyboard.</summary>
+    partial void OnEnteringSlurChanged(bool value)
+    {
+        if (value)
+        {
+            _slurStart = FindSelected()?.Note.Id;
+            Report(_slurStart is null ? "Slur: click the first note"
+                : "Slur from the selected note: click the last note, or select it and press S");
+            return;
+        }
+
+        var (start, end) = (_slurStart, SelectedNoteId);
+        _slurStart = null;
+        if (Editor is null || start is null || end is null || start == end || CurrentStaff is not { } staff) return;
+
+        var notes = InOrder(staff);
+        int a = notes.FindIndex(n => n.Note.Id == start), b = notes.FindIndex(n => n.Note.Id == end);
+        if (a < 0 || b < 0) { Report("A slur must start and end on the same staff"); return; }
+        if (a > b) (a, b) = (b, a);
+        Editor.AddSlur(staff.Id, notes[a].Measure.Number, new Slur
+        {
+            StartNoteId = notes[a].Note.Id, StartMeasure = notes[a].Measure.Number,
+            EndNoteId   = notes[b].Note.Id, EndMeasure   = notes[b].Measure.Number
+        });
+        Report("Slur added");
+    }
+
+    /// <summary>Ties the selected note to the next one, or removes that tie.</summary>
     [RelayCommand]
-    private void ToggleTie() => EnteringTie = !EnteringTie;
-
-    // ── Note entry ────────────────────────────────────────────────────
-
-    public void EnterNoteAtPosition(Guid staffId, int measureNumber,
-        int staffPosition, Clef clef, KeySignature keySig)
+    private void ToggleTie()
     {
-        if (Editor is null || !InputMode) return;
-        _activeClef   = clef;
-        _activeKeySig = keySig;
-
-        var note = new Note
+        if (Editor is null || CurrentStaff is not { } staff || FindSelected() is not { } sel || sel.Note.IsRest)
         {
-            Duration      = SelectedDuration,
-            StaffPosition = staffPosition,
-            Hand          = SelectedHand
-        };
-
-        if (!InputRest)
-        {
-            var pitch = StaffPositionCalculator.FromStaffPosition(staffPosition, clef, keySig);
-            // Apply accidental override if set, then clear it
-            if (AccidentalOverride.HasValue)
-            {
-                pitch = new Pitch(pitch.Name, AccidentalOverride.Value, pitch.Octave);
-                AccidentalOverride = null;
-            }
-            note.Pitch = pitch;
+            Report("Select the first of two notes to tie");
+            return;
         }
-
-        // Flow across measures: if the clicked measure can't fit this note,
-        // advance to the next measure that has room (creating measures at the end
-        // as needed). This is what stops notes from piling up and overlapping
-        // past the bar line.
-        int targetMeasure = ResolveTargetMeasure(staffId, measureNumber, note.Duration.Ticks);
-
-        Editor.AddNote(staffId, targetMeasure, note);
-        SelectedNoteId  = note.Id;
-        SelectedMeasure = targetMeasure;
-        SelectedStaffId = staffId;
-
-        // Audible feedback when entering a pitched note.
-        if (note.Pitch is { } enteredPitch)
-            _ = _playback.PreviewNoteAsync(enteredPitch);
-    }
-
-    /// <summary>
-    /// Returns the measure number that should receive a note of <paramref name="neededTicks"/>,
-    /// starting from <paramref name="startMeasure"/>. Skips full measures and appends new
-    /// measures (to every staff) when the music runs off the end.
-    /// </summary>
-    private int ResolveTargetMeasure(Guid staffId, int startMeasure, int neededTicks)
-    {
-        if (Editor is null) return startMeasure;
-        var staff = Editor.Score.Parts.SelectMany(p => p.Staves)
-            .FirstOrDefault(s => s.Id == staffId);
-        if (staff is null) return startMeasure;
-
-        int target = startMeasure;
-        // Skip partially-filled measures that cannot hold the note, but stop at an
-        // empty measure so an oversized note never loops forever.
-        while (staff.GetMeasure(target) is { } m && m.UsedTicks > 0 && m.RemainingTicks < neededTicks)
-            target++;
-
-        if (staff.GetMeasure(target) is null)
+        var notes = InOrder(staff);
+        int index = notes.FindIndex(n => n.Note.Id == sel.Note.Id);
+        bool canTie = index + 1 < notes.Count &&
+            notes[index + 1].Note.Pitch?.MidiNumber == sel.Note.Pitch?.MidiNumber;
+        if (!canTie)
         {
-            int last = staff.Measures.Count == 0 ? 0 : staff.Measures.Max(m => m.Number);
-            Editor.AddMeasures(last, Math.Max(1, target - last));
+            Report("A tie needs the next note to have the same pitch");
+            return;
         }
-        return target;
+        Editor.SetTie(staff.Id, sel.Measure.Number, sel.Note.Id, !sel.Note.IsTiedTo);
     }
 
-    /// <summary>
-    /// Keyboard note entry: enter a note by letter name. Chooses the octave
-    /// nearest the previous note on the target staff, honours the key signature,
-    /// and flows across measures exactly like click entry.
-    /// </summary>
-    public void EnterNoteByName(NoteName name)
-    {
-        if (Editor is null || !InputMode) return;
+    // ── Markings ──────────────────────────────────────────────────────
 
-        var staff = (SelectedStaffId != Guid.Empty
-            ? Editor.Score.Parts.SelectMany(p => p.Staves).FirstOrDefault(s => s.Id == SelectedStaffId)
-            : null) ?? Editor.Score.Parts.SelectMany(p => p.Staves).FirstOrDefault();
-        if (staff is null) return;
-
-        int startMeasure = SelectedMeasure > 0 ? SelectedMeasure : 1;
-        var measure = staff.GetMeasure(startMeasure);
-        var clef = measure?.ClefChange ?? staff.DefaultClef;
-        var key  = measure?.KeySignatureChange ?? Editor.Score.InitialKeySignature;
-
-        // Octave: nearest to the last pitched note on this staff, else a clef default.
-        var lastPitch = staff.Measures.OrderByDescending(m => m.Number)
-            .SelectMany(m => m.Notes.OrderByDescending(n => n.TickOffset))
-            .FirstOrDefault(n => n.Pitch is not null)?.Pitch;
-        var natural = lastPitch is { } prev
-            ? NearestPitch(name, prev)
-            : new Pitch(name, Accidental.Natural, DefaultOctave(clef));
-
-        int staffPos = StaffPositionCalculator.Calculate(natural, clef);
-
-        var note = new Note
-        {
-            Duration      = SelectedDuration,
-            StaffPosition = staffPos,
-            Hand          = SelectedHand
-        };
-        if (!InputRest)
-        {
-            var pitch = StaffPositionCalculator.FromStaffPosition(staffPos, clef, key);
-            if (AccidentalOverride.HasValue)
-            {
-                pitch = new Pitch(pitch.Name, AccidentalOverride.Value, pitch.Octave);
-                AccidentalOverride = null;
-            }
-            note.Pitch = pitch;
-        }
-
-        int target = ResolveTargetMeasure(staff.Id, startMeasure, note.Duration.Ticks);
-        Editor.AddNote(staff.Id, target, note);
-        SelectedNoteId  = note.Id;
-        SelectedMeasure = target;
-        SelectedStaffId = staff.Id;
-
-        if (note.Pitch is { } entered)
-            _ = _playback.PreviewNoteAsync(entered);
-    }
-
-    /// <summary>
-    /// Chord entry: stacks a pitch onto the currently selected note (Shift+letter in
-    /// MainWindow.OnKeyDown) instead of creating a new note. Octave is chosen nearest the
-    /// selected note's own pitch — a chord tone should land close to its root, not
-    /// wherever the last note on the staff happened to be. No-op with no note selected,
-    /// or if the selected note is a rest (a rest has nothing to stack a pitch onto).
-    /// </summary>
-    public void AddPitchToSelectedNote(NoteName name)
-    {
-        if (Editor is null || !InputMode || SelectedNoteId is not { } noteId) return;
-
-        var staff = Editor.Score.Parts.SelectMany(p => p.Staves)
-            .FirstOrDefault(s => s.Id == SelectedStaffId);
-        var note = staff?.GetMeasure(SelectedMeasure)?.Notes.FirstOrDefault(n => n.Id == noteId);
-        if (note?.Pitch is not { } root) return; // no selection, or selection is a rest
-
-        var pitch = NearestPitch(name, root);
-        if (AccidentalOverride.HasValue)
-        {
-            pitch = new Pitch(pitch.Name, AccidentalOverride.Value, pitch.Octave);
-            AccidentalOverride = null;
-        }
-
-        Editor.AddChordPitch(staff!.Id, SelectedMeasure, noteId, pitch);
-        _ = _playback.PreviewNoteAsync(pitch);
-    }
-
-    /// <summary>Selects a duration by toolbar index (0 = whole … 5 = 32nd). Used by number-key shortcuts.</summary>
-    public void SetDurationByIndex(int index)
-    {
-        var value = index switch
-        {
-            0 => NoteValue.Whole,
-            1 => NoteValue.Half,
-            2 => NoteValue.Quarter,
-            3 => NoteValue.Eighth,
-            4 => NoteValue.Sixteenth,
-            5 => NoteValue.ThirtySecond,
-            _ => NoteValue.Quarter
-        };
-        SelectedDuration = new Duration(value, Dotted ? 1 : 0);
-    }
-
-    private static int DefaultOctave(Clef clef) => clef.Type switch
-    {
-        ClefType.Bass  => 3,
-        ClefType.Tenor => 3,
-        _              => 4
-    };
-
-    private static Pitch NearestPitch(NoteName name, Pitch reference)
-    {
-        Pitch best = new(name, Accidental.Natural, reference.Octave);
-        int bestDist = Math.Abs(best.MidiNumber - reference.MidiNumber);
-        foreach (int oct in new[] { reference.Octave - 1, reference.Octave + 1 })
-        {
-            var cand = new Pitch(name, Accidental.Natural, oct);
-            int d = Math.Abs(cand.MidiNumber - reference.MidiNumber);
-            if (d < bestDist) { best = cand; bestDist = d; }
-        }
-        return best;
-    }
-
-    [RelayCommand]
-    private void DeleteSelectedNote()
-    {
-        if (Editor is null || SelectedNoteId is null) return;
-        Editor.DeleteNote(SelectedStaffId, SelectedMeasure, SelectedNoteId.Value);
-        SelectedNoteId = null;
-    }
-
-    // ── Transpose ────────────────────────────────────────────────────
-
-    /// <summary>Transposes the whole score by a number of semitones (chromatic). Takes a
-    /// string, not an int — Avalonia's plain XAML attribute CommandParameter values (e.g.
-    /// <c>CommandParameter="12"</c>) come through as strings, and a RelayCommand&lt;int&gt;
-    /// would throw trying to unbox one as a boxed int.</summary>
-    [RelayCommand]
-    private void Transpose(string semitonesText)
-    {
-        if (Editor is not null && int.TryParse(semitonesText, out int semitones))
-            Editor.Transpose(semitones);
-    }
-
-    // ── Articulation ─────────────────────────────────────────────────
-
+    /// <summary>Sets an articulation on the selected note; choosing it again removes it.</summary>
     [RelayCommand]
     private void SetArticulation(Articulation art)
     {
-        if (Editor is null || SelectedNoteId is null) return;
-        Editor.SetArticulation(SelectedStaffId, SelectedMeasure, SelectedNoteId.Value, art);
+        if (Editor is null || FindSelected() is not { } sel) { Report("Select a note first"); return; }
+        Editor.SetArticulation(SelectedStaffId, sel.Measure.Number, sel.Note.Id,
+            sel.Note.Articulation == art ? Articulation.None : art);
     }
 
-    // ── Dynamics ─────────────────────────────────────────────────────
-
+    /// <summary>Adds a dynamic at the selected note, or at the start of the current measure.</summary>
     [RelayCommand]
     private void AddDynamic(DynamicLevel level)
     {
+        if (Editor is null || CurrentStaff is not { } staff) return;
+        Editor.AddDynamic(staff.Id, SelectedMeasure,
+            new Dynamic { Level = level, TickOffset = FindSelected()?.Note.TickOffset ?? 0 });
+    }
+
+    // ── Score structure (acts at the selected measure) ────────────────
+    // Parameters are strings where XAML supplies them: a plain CommandParameter="4" is a
+    // string, and a RelayCommand<int> would throw on it.
+
+    /// <summary>Adds empty measures at the end of the score.</summary>
+    [RelayCommand]
+    private void AddMeasures(string countText)
+    {
+        if (Editor is null || !int.TryParse(countText, out int count) || count < 1) return;
+        Editor.AddMeasures(Editor.Score.TotalMeasures, count);
+        Report($"Added {count} measure(s)");
+    }
+
+    [RelayCommand]
+    private void InsertMeasure()
+    {
         if (Editor is null) return;
-        var dyn = new Dynamic { Level = level, TickOffset = 0 };
-        Editor.AddDynamic(SelectedStaffId, SelectedMeasure, dyn);
+        Editor.AddMeasures(SelectedMeasure, 1);
+        Report($"Inserted a measure after measure {SelectedMeasure}");
+    }
+
+    [RelayCommand]
+    private void DeleteMeasure()
+    {
+        if (Editor is null) return;
+        if (Editor.Score.TotalMeasures <= 1) { Report("A score needs at least one measure"); return; }
+        int number = SelectedMeasure;
+        Editor.DeleteMeasure(number);
+        Report($"Deleted measure {number}");
+    }
+
+    [RelayCommand]
+    private void SetKeySignature(string fifthsText)
+    {
+        if (Editor is null || !int.TryParse(fifthsText, out int fifths) || fifths is < -7 or > 7) return;
+        Editor.ChangeKeySignature(SelectedMeasure, new KeySignature(fifths, Mode.Major));
+        Report($"Key signature changed from measure {SelectedMeasure}");
+    }
+
+    [RelayCommand]
+    private void SetTimeSignature(string text)
+    {
+        var parts = text.Split('/');
+        if (Editor is null || parts.Length != 2 || !int.TryParse(parts[0], out int num)
+            || !int.TryParse(parts[1], out int den)) return;
+        Report(Editor.ChangeTimeSignature(SelectedMeasure, new TimeSignature(num, den))
+            ? $"Time signature changed to {text} from measure {SelectedMeasure}"
+            : $"Some measures hold more than {text} allows — nothing was changed");
+    }
+
+    [RelayCommand]
+    private void SetClef(ClefType type)
+    {
+        if (Editor is null || CurrentStaff is not { } staff) return;
+        Editor.ChangeClef(staff.Id, SelectedMeasure, type switch
+        {
+            ClefType.Bass  => Clef.Bass,
+            ClefType.Alto  => Clef.Alto,
+            ClefType.Tenor => Clef.Tenor,
+            _              => Clef.Treble
+        });
+        Report($"{type} clef from measure {SelectedMeasure}");
+    }
+
+    /// <summary>Transposes the whole score by a number of semitones (chromatic).</summary>
+    [RelayCommand]
+    private void Transpose(string semitonesText)
+    {
+        if (Editor is not null && int.TryParse(semitonesText, out int semitones) && !Editor.Transpose(semitones))
+            Report("Some notes would leave the playable range — nothing was changed");
     }
 
     // ── Zoom ─────────────────────────────────────────────────────────
 
     [RelayCommand]
-    private void ZoomIn()  { Zoom = Math.Min(8.0, Zoom * 1.25); RefreshLayout(); }
+    private void ZoomIn() => Zoom = Math.Min(MaxZoom, Zoom * ZoomStep);
     [RelayCommand]
-    private void ZoomOut() { Zoom = Math.Max(0.25, Zoom / 1.25); RefreshLayout(); }
+    private void ZoomOut() => Zoom = Math.Max(MinZoom, Zoom / ZoomStep);
     [RelayCommand]
-    private void ZoomReset() { Zoom = 1.0; RefreshLayout(); }
+    private void ZoomReset() => Zoom = 1.0;
 
-    partial void OnZoomChanged(double value) { } // RefreshLayout called in commands
+    partial void OnZoomChanged(double value) => RefreshLayout();
 }

@@ -3,9 +3,12 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 2.0.0
 
+using System.Globalization;
+using System.IO.Compression;
+using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Interfaces;
@@ -13,9 +16,18 @@ using SymphoniaLegato.Core.Models;
 
 namespace SymphoniaLegato.ImportExport;
 
-/// <summary>Imports MusicXML 4.0 files into the Symphonia Legato domain model.</summary>
+/// <summary>
+/// Imports MusicXML (plain or compressed .mxl) into the domain model.
+/// <para>The model holds one voice per staff and no tuplets or grace notes. What cannot be
+/// represented is simplified, never silently: see <see cref="Score.ImportWarnings"/>.</para>
+/// </summary>
 public sealed class MusicXmlImporter : IScoreImporter
 {
+    /// <summary>Tuplet notes are rounded to this grid (a 32nd) so bars keep their length.</summary>
+    private const int TupletGrid = (int)NoteValue.ThirtySecond;
+    /// <summary>What releases before 4.0 wrote; their files printed a tempo mark on every score.</summary>
+    private const string LegacySoftwareName = "Symphonia Legato 1.0";
+
     private readonly ILogger<MusicXmlImporter> _logger;
 
     public ImportFormat Format => ImportFormat.MusicXml;
@@ -26,198 +38,406 @@ public sealed class MusicXmlImporter : IScoreImporter
     public async Task<Score> ImportAsync(string filePath, CancellationToken ct = default)
     {
         await using var stream = File.OpenRead(filePath);
-        return await ImportFromStreamAsync(stream, ct);
+        if (!string.Equals(Path.GetExtension(filePath), ".mxl", StringComparison.OrdinalIgnoreCase))
+            return await ImportFromStreamAsync(stream, ct);
+
+        // .mxl is a ZIP whose META-INF/container.xml names the score inside it.
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        string? inner = null;
+        if (zip.GetEntry("META-INF/container.xml") is { } container)
+        {
+            await using var c = container.Open();
+            inner = (await LoadXmlAsync(c, ct)).Descendants().FirstOrDefault(e => e.Name.LocalName == "rootfile")
+                ?.Attribute("full-path")?.Value;
+        }
+        var entry = (inner is null ? null : zip.GetEntry(inner))
+            ?? throw new InvalidDataException("The .mxl file does not contain a score");
+        await using var s = entry.Open();
+        return await ImportFromStreamAsync(s, ct);
     }
 
     public async Task<Score> ImportFromStreamAsync(Stream stream, CancellationToken ct = default)
     {
-        var doc = await XDocument.LoadAsync(stream, LoadOptions.None, ct);
-        return Parse(doc);
-    }
-
-    private Score Parse(XDocument doc)
-    {
-        var root = doc.Root ?? throw new InvalidDataException("Empty MusicXML document");
-
-        var score = new Score();
-
-        // Score metadata
-        var work = root.Element("work");
-        score.Title    = work?.Element("work-title")?.Value    ?? root.Element("movement-title")?.Value ?? "Untitled";
-        var credit = root.Elements("credit").FirstOrDefault();
-        score.Composer = root.Elements("identification")
-                            .Elements("creator")
-                            .FirstOrDefault(e => e.Attribute("type")?.Value == "composer")?.Value
-                         ?? string.Empty;
-
-        // Part list
-        var partListEl = root.Element("part-list");
-        var partMap = new Dictionary<string, Part>();
-        if (partListEl is not null)
-        {
-            foreach (var scorePart in partListEl.Elements("score-part"))
-            {
-                string id = scorePart.Attribute("id")?.Value ?? Guid.NewGuid().ToString();
-                string name = scorePart.Element("part-name")?.Value ?? "Part";
-                string shortName = scorePart.Element("part-abbreviation")?.Value ?? name[..Math.Min(4, name.Length)];
-                var part = new Part { Name = name, ShortName = shortName };
-                var staff = new Staff { Name = name };
-                part.Staves.Add(staff);
-                partMap[id] = part;
-                score.Parts.Add(part);
-            }
-        }
-
-        // Parse measures per part
-        foreach (var partEl in root.Elements("part"))
-        {
-            string partId = partEl.Attribute("id")?.Value ?? "";
-            if (!partMap.TryGetValue(partId, out var part)) continue;
-            var staff = part.Staves[0];
-
-            int measureNumber = 0;
-            int divisions = 1;
-            TimeSignature timeSig = TimeSignature.Common;
-            KeySignature keySig = KeySignature.CMajor;
-            Clef clef = Clef.Treble;
-
-            foreach (var measureEl in partEl.Elements("measure"))
-            {
-                measureNumber++;
-                var measure = new Measure { Number = measureNumber, TimeSignature = timeSig };
-
-                // Attributes
-                var attrib = measureEl.Element("attributes");
-                if (attrib is not null)
-                {
-                    if (int.TryParse(attrib.Element("divisions")?.Value, out int div))
-                        divisions = div;
-
-                    var timeEl = attrib.Element("time");
-                    if (timeEl is not null)
-                    {
-                        int num = int.Parse(timeEl.Element("beats")?.Value ?? "4");
-                        int den = int.Parse(timeEl.Element("beat-type")?.Value ?? "4");
-                        timeSig = new TimeSignature(num, den);
-                        measure.TimeSignature = timeSig;
-                    }
-
-                    var fifthsEl = attrib.Element("key")?.Element("fifths");
-                    if (fifthsEl is not null)
-                    {
-                        int fifths = int.Parse(fifthsEl.Value);
-                        string mode = attrib.Element("key")?.Element("mode")?.Value ?? "major";
-                        keySig = new KeySignature(fifths, mode == "minor" ? Mode.Minor : Mode.Major);
-                        measure.KeySignatureChange = keySig;
-                    }
-
-                    var clefEl = attrib.Element("clef");
-                    if (clefEl is not null)
-                    {
-                        string sign = clefEl.Element("sign")?.Value ?? "G";
-                        clef = sign switch
-                        {
-                            "G" => Clef.Treble,
-                            "F" => Clef.Bass,
-                            "C" => Clef.Alto,
-                            _   => Clef.Treble
-                        };
-                        measure.ClefChange = clef;
-                    }
-                }
-
-                // Notes
-                foreach (var noteEl in measureEl.Elements("note"))
-                {
-                    bool isRest = noteEl.Element("rest") is not null;
-                    bool isChord = noteEl.Element("chord") is not null;
-
-                    int durationTicks = 0;
-                    if (int.TryParse(noteEl.Element("duration")?.Value, out int midiDur))
-                        durationTicks = DurationToTicks(midiDur, divisions);
-
-                    var note = new Note
-                    {
-                        Duration = ParseDuration(noteEl, durationTicks),
-                        Pitch = isRest ? null : ParsePitch(noteEl)
-                    };
-
-                    if (isChord && measure.Notes.Count > 0)
-                    {
-                        var lastNote = measure.Notes[^1];
-                        if (note.Pitch.HasValue)
-                            lastNote.ChordNotes.Add(note.Pitch.Value);
-                    }
-                    else
-                    {
-                        measure.AddNote(note);
-                    }
-                }
-
-                staff.Measures.Add(measure);
-            }
-        }
-
+        var score = Parse(await LoadXmlAsync(stream, ct));
         _logger.LogInformation("Imported MusicXML: '{Title}' ({Parts} parts)", score.Title, score.Parts.Count);
+        foreach (string warning in score.ImportWarnings) _logger.LogWarning("{Warning}", warning);
         return score;
     }
 
-    private static Pitch? ParsePitch(XElement noteEl)
+    /// <summary>Reads XML without ever fetching the DTD that MusicXML files refer to.</summary>
+    private static async Task<XDocument> LoadXmlAsync(Stream stream, CancellationToken ct)
     {
-        var pitchEl = noteEl.Element("pitch");
-        if (pitchEl is null) return null;
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings
+            { Async = true, DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
+        return await XDocument.LoadAsync(reader, LoadOptions.None, ct);
+    }
 
-        string stepStr = pitchEl.Element("step")?.Value ?? "C";
-        int octave = int.Parse(pitchEl.Element("octave")?.Value ?? "4");
-        int alter = (int)(double.TryParse(pitchEl.Element("alter")?.Value, out double a) ? a : 0);
+    // ── Score ─────────────────────────────────────────────────────────
 
-        NoteName name = stepStr switch
+    private static Score Parse(XDocument doc)
+    {
+        var root = doc.Root ?? throw new InvalidDataException("Empty MusicXML document");
+        if (root.Name.LocalName != "score-partwise")
+            throw new InvalidDataException($"Unsupported MusicXML layout '{root.Name.LocalName}' (score-partwise expected)");
+
+        var id = root.Element("identification");
+        string Creator(string type) =>
+            id?.Elements("creator").FirstOrDefault(e => (string?)e.Attribute("type") == type)?.Value ?? string.Empty;
+
+        var score = new Score
         {
-            "C" => NoteName.C, "D" => NoteName.D, "E" => NoteName.E,
-            "F" => NoteName.F, "G" => NoteName.G, "A" => NoteName.A,
-            "B" => NoteName.B, _ => NoteName.C
+            Title     = root.Element("work")?.Element("work-title")?.Value ?? root.Element("movement-title")?.Value ?? "Untitled",
+            Subtitle  = root.Elements("credit").FirstOrDefault(c => c.Element("credit-type")?.Value == "subtitle")
+                            ?.Element("credit-words")?.Value ?? string.Empty,
+            Composer  = Creator("composer"),
+            Lyricist  = Creator("lyricist"),
+            Arranger  = Creator("arranger"),
+            Copyright = id?.Element("rights")?.Value ?? string.Empty
         };
-        Accidental acc = alter switch { -2 => Accidental.DoubleFlat, -1 => Accidental.Flat, 1 => Accidental.Sharp, 2 => Accidental.DoubleSharp, _ => Accidental.Natural };
-        return new Pitch(name, acc, octave);
+        bool legacy = id?.Element("encoding")?.Element("software")?.Value == LegacySoftwareName;
+        var losses = new Losses();
+
+        foreach (var info in root.Element("part-list")?.Elements("score-part") ?? [])
+        {
+            var partEl = root.Elements("part").FirstOrDefault(p => (string?)p.Attribute("id") == (string?)info.Attribute("id"));
+            if (partEl is null) continue;
+
+            string name = info.Element("part-name")?.Value ?? "Part";
+            var part = new Part
+            {
+                Name = name,
+                ShortName = info.Element("part-abbreviation")?.Value ?? name[..Math.Min(4, name.Length)],
+                OrderIndex = score.Parts.Count
+            };
+            int staffCount = partEl.Descendants("staves").Concat(partEl.Descendants("staff"))
+                .Select(e => ParseInt(e.Value, 1)).DefaultIfEmpty(1).Max();
+            int program = Math.Clamp(ParseInt(info.Element("midi-instrument")?.Element("midi-program")?.Value, 1) - 1, 0, 127);
+            for (int i = 0; i < Math.Max(1, staffCount); i++)
+                part.Staves.Add(new Staff
+                {
+                    Name = name,
+                    Instrument = new Instrument
+                    {
+                        Name = info.Element("score-instrument")?.Element("instrument-name")?.Value ?? name,
+                        ShortName = part.ShortName, MidiProgram = program
+                    }
+                });
+            if (part.Staves.Count == 2)
+            {
+                part.Staves[0].IsGrandStaffTop = true;
+                part.Staves[0].LinkedStaffId = part.Staves[1].Id;
+                part.Staves[1].LinkedStaffId = part.Staves[0].Id;
+            }
+            new PartReader(score, part, isFirstPart: score.Parts.Count == 0, legacy, losses).Read(partEl);
+            score.Parts.Add(part);
+        }
+        if (score.Parts.Count == 0) throw new InvalidDataException("The file contains no parts");
+
+        losses.Report(score.ImportWarnings);
+        return score;
     }
 
-    // Convert MusicXML divisions-based duration to domain ticks (1 quarter = 1024)
-    private static int DurationToTicks(int midiDur, int divisions) =>
-        (int)((long)midiDur * Duration.Quarter.Ticks / divisions);
-
-    /// <summary>Prefers the explicit &lt;type&gt;/&lt;dot&gt; elements MusicXmlExporter
-    /// writes (exact) over reverse-engineering the note value from &lt;duration&gt; alone
-    /// (lossy — dots inflate the tick count, so nearest-tick matching silently drops them;
-    /// this was a real round-trip bug caught by MusicXmlRoundTripTests, see docs/BUGS.md).
-    /// Falls back to tick-matching for files with no &lt;type&gt; element.</summary>
-    private static Duration ParseDuration(XElement noteEl, int ticks)
+    /// <summary>Counts what had to be simplified.</summary>
+    private sealed class Losses
     {
-        string? type = noteEl.Element("type")?.Value;
-        int dots = noteEl.Elements("dot").Count();
-        return type is not null
-            ? new Duration(TypeToNoteValue(type), dots)
-            : TicksToDuration(ticks);
+        public int Voices, Tuplets, Graces;
+
+        public void Report(List<string> warnings)
+        {
+            if (Voices  > 0) warnings.Add($"{Voices} note(s) in extra voices were left out");
+            if (Tuplets > 0) warnings.Add($"{Tuplets} tuplet note(s) were rounded to plain note values");
+            if (Graces  > 0) warnings.Add($"{Graces} grace note(s) were left out");
+        }
     }
 
-    private static NoteValue TypeToNoteValue(string type) => type switch
-    {
-        "whole"    => NoteValue.Whole,
-        "half"     => NoteValue.Half,
-        "quarter"  => NoteValue.Quarter,
-        "eighth"   => NoteValue.Eighth,
-        "16th"     => NoteValue.Sixteenth,
-        "32nd"     => NoteValue.ThirtySecond,
-        "64th"     => NoteValue.SixtyFourth,
-        "breve"    => NoteValue.Breve,
-        _          => NoteValue.Quarter
-    };
+    // ── Part ──────────────────────────────────────────────────────────
 
-    private static Duration TicksToDuration(int ticks)
+    /// <summary>A note with its position in the measure, before voices are reduced to one.</summary>
+    private sealed record Timed(int Start, int End, string Voice, Note Note)
     {
-        // Find closest standard duration — fallback only, see ParseDuration.
-        var candidates = Enum.GetValues<NoteValue>()
-            .Select(v => new Duration(v))
-            .OrderBy(d => Math.Abs(d.Ticks - ticks));
-        return candidates.First();
+        public List<(string Number, bool Start, CurveDirection Direction)> Slurs { get; } = [];
+    }
+
+    /// <summary>Reads one part, carrying state from measure to measure.</summary>
+    private sealed class PartReader(Score score, Part part, bool isFirstPart, bool legacy, Losses losses)
+    {
+        private int _divisions = 1;
+        private TimeSignature _time = TimeSignature.Common;
+        private readonly Dictionary<(int Staff, string Number), (Guid Note, Measure Measure, CurveDirection Direction)> _openSlurs = new();
+        private readonly Dictionary<int, (int Measure, int Tick, HairpinType Type)> _openWedges = new();
+        // A clef written at the end of a bar belongs to the next one.
+        private readonly Dictionary<int, Clef> _pendingClefs = new();
+
+        private int Ticks(string? divisions) =>
+            double.TryParse(divisions, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
+                ? (int)Math.Round(d * Duration.Quarter.Ticks / _divisions) : 0;
+
+        public void Read(XElement partEl)
+        {
+            int number = 0;
+            foreach (var measureEl in partEl.Elements("measure")) ReadMeasure(measureEl, ++number);
+        }
+
+        private void ReadMeasure(XElement measureEl, int number)
+        {
+            var measures = part.Staves.Select(_ => new Measure
+            {
+                Number = number, TimeSignature = _time, IsPickup = (string?)measureEl.Attribute("implicit") == "yes"
+            }).ToList();
+            foreach (var (staff, clef) in _pendingClefs) measures[staff].ClefChange = clef;
+            _pendingClefs.Clear();
+            for (int s = 0; s < measures.Count; s++) part.Staves[s].Measures.Add(measures[s]);
+
+            var timed = part.Staves.Select(_ => new List<Timed>()).ToList();
+            Timed? last = null;
+            int position = 0;
+
+            foreach (var el in measureEl.Elements())
+                switch (el.Name.LocalName)
+                {
+                    case "attributes": ReadAttributes(el, measures, position); break;
+                    case "backup":     position = Math.Max(0, position - Ticks(el.Element("duration")?.Value)); break;
+                    case "forward":    position += Ticks(el.Element("duration")?.Value); break;
+                    case "direction":  ReadDirection(el, measures, position); break;
+                    case "barline":    ReadBarline(el, measures); break;
+                    case "note":       last = ReadNote(el, timed, last, ref position); break;
+                }
+
+            for (int s = 0; s < measures.Count; s++) BuildVoice(s, measures[s], timed[s]);
+        }
+
+        private int StaffOf(XElement el) => Math.Clamp(ParseInt(el.Element("staff")?.Value, 1) - 1, 0, part.Staves.Count - 1);
+
+        private void ReadAttributes(XElement el, List<Measure> measures, int position)
+        {
+            bool first = measures[0].Number == 1;
+            if (el.Element("divisions") is { } div) _divisions = Math.Max(1, ParseInt(div.Value, 1));
+
+            if (el.Element("time") is { } time && time.Element("beats") is { } beats)
+            {
+                // "3+2" style meters are read as their sum.
+                int num = beats.Value.Split('+').Sum(b => ParseInt(b, 0));
+                int den = ParseInt(time.Element("beat-type")?.Value, 4);
+                if (num > 0 && den > 0) _time = new TimeSignature(num, den);
+                foreach (var m in measures) m.TimeSignature = _time;
+                if (first && isFirstPart) score.InitialTimeSignature = _time;
+            }
+
+            if (el.Element("key")?.Element("fifths") is { } fifths)
+            {
+                var key = new KeySignature(Math.Clamp(ParseInt(fifths.Value, 0), -7, 7),
+                    el.Element("key")!.Element("mode")?.Value == "minor" ? Mode.Minor : Mode.Major);
+                foreach (var m in measures) m.KeySignatureChange = key;
+                if (first && isFirstPart) score.InitialKeySignature = key;
+            }
+
+            foreach (var clefEl in el.Elements("clef"))
+            {
+                int staff = ParseInt((string?)clefEl.Attribute("number"), 1) - 1;
+                if (staff < 0 || staff >= measures.Count) continue;
+                var clef = ParseClef(clefEl);
+                if (position > 0) _pendingClefs[staff] = clef;
+                else if (first) part.Staves[staff].DefaultClef = clef;
+                else measures[staff].ClefChange = clef;
+            }
+        }
+
+        private static Clef ParseClef(XElement el)
+        {
+            int shift = ParseInt(el.Element("clef-octave-change")?.Value, 0);
+            int line  = ParseInt(el.Element("line")?.Value, 0);
+            var clef = el.Element("sign")?.Value switch
+            {
+                "F" => Clef.Bass,
+                "C" => line == Clef.Tenor.StaffLine ? Clef.Tenor : Clef.Alto,
+                "percussion" => Clef.Percussion,
+                _ => Clef.Treble
+            };
+            return clef with { OctaveShift = shift };
+        }
+
+        private Timed? ReadNote(XElement el, List<List<Timed>> timed, Timed? last, ref int position)
+        {
+            if (el.Element("grace") is not null || el.Element("cue") is not null) { losses.Graces++; return last; }
+
+            var pitch = ParsePitch(el.Element("pitch"));
+            if (el.Element("chord") is not null)
+            {
+                if (pitch is { } tone) last?.Note.ChordNotes.Add(tone);
+                return last;
+            }
+
+            int start = position, ticks = Ticks(el.Element("duration")?.Value);
+            position += ticks;
+
+            var type = MusicXmlNames.NoteTypeOf(el.Element("type")?.Value);
+            if (el.Element("time-modification") is not null)
+            {
+                losses.Tuplets++;
+                int Round(int t) => (int)Math.Round((double)t / TupletGrid) * TupletGrid;
+                (start, ticks) = (Round(start), Round(start + ticks) - Round(start));
+            }
+            else if (type is { } value && pitch is not null)
+                // The written value is exact; <duration> may be rounded by its divisions.
+                ticks = new Duration(value, el.Elements("dot").Count()).Ticks;
+
+            // A bar-long rest is how an empty measure is written.
+            if (pitch is null && (string?)el.Element("rest")?.Attribute("measure") == "yes") return last;
+
+            var note = new Note { Pitch = pitch };
+            if (double.TryParse((string?)el.Attribute("dynamics"), NumberStyles.Float, CultureInfo.InvariantCulture, out double loudness))
+                note.Velocity = Math.Clamp((int)Math.Round(loudness / 100 * MusicXmlExporter.ForteVelocity), 1, 127);
+            note.Hand = el.Element("play")?.Elements("other-play")
+                .FirstOrDefault(p => (string?)p.Attribute("type") == "hand")?.Value switch
+            {
+                "right" => Hand.Right, "left" => Hand.Left, _ => Hand.Unassigned
+            };
+            foreach (var lyric in el.Elements("lyric"))
+                if (lyric.Element("text")?.Value is { } text)
+                    note.Lyrics.Add(new Lyric
+                    {
+                        NoteId = note.Id, Text = text, Verse = ParseInt((string?)lyric.Attribute("number"), 1),
+                        Syllable = Enum.TryParse(lyric.Element("syllabic")?.Value, true, out LyricSyllable syllable)
+                            ? syllable : LyricSyllable.Single
+                    });
+
+            var result = new Timed(start, start + ticks, el.Element("voice")?.Value ?? "1", note);
+            var notations = el.Elements("notations").ToList();
+            note.IsTiedTo = el.Elements("tie").Concat(notations.Elements("tied")).Any(t => (string?)t.Attribute("type") == "start");
+            note.Fingering = ParseInt(notations.Descendants("fingering").FirstOrDefault()?.Value, 0);
+            note.Articulation = notations.Descendants().Select(n => MusicXmlNames.ArticulationOf(n.Name.LocalName))
+                .FirstOrDefault(a => a != Articulation.None);
+            foreach (var slur in notations.Elements("slur"))
+                if ((string?)slur.Attribute("type") is "start" or "stop")
+                    result.Slurs.Add(((string?)slur.Attribute("number") ?? "1", (string?)slur.Attribute("type") == "start",
+                        (string?)slur.Attribute("placement") switch
+                        {
+                            "above" => CurveDirection.Up, "below" => CurveDirection.Down, _ => CurveDirection.Auto
+                        }));
+
+            timed[StaffOf(el)].Add(result);
+            return result;
+        }
+
+        /// <summary>Reduces a staff's voices to the single one the model can hold: the busiest
+        /// voice stays, and others contribute where they start together with it.</summary>
+        private void BuildVoice(int staff, Measure measure, List<Timed> all)
+        {
+            if (all.Count == 0) return;
+            string main = all.GroupBy(t => t.Voice).OrderByDescending(g => g.Count(t => !t.Note.IsRest)).First().Key;
+            var kept = all.Where(t => t.Voice == main).OrderBy(t => t.Start).ToList();
+
+            foreach (var extra in all.Where(t => t.Voice != main && !t.Note.IsRest))
+            {
+                int i = kept.FindIndex(k => k.Start == extra.Start);
+                if (i >= 0 && kept[i].Note.IsRest && kept[i].End == extra.End) kept[i] = extra; // fills a rest
+                else if (i >= 0 && !kept[i].Note.IsRest)
+                    kept[i].Note.ChordNotes.AddRange(extra.Note.ChordNotes.Prepend(extra.Note.Pitch!.Value)
+                        .Where(p => p != kept[i].Note.Pitch && !kept[i].Note.ChordNotes.Contains(p)).ToList());
+                else losses.Voices++;
+            }
+
+            foreach (var item in kept)
+            {
+                if (item.Note.IsRest) { NoteSequencer.PadTo(measure, item.End); continue; }
+                var end = NoteSequencer.Place(measure, item.Note, item.Start, item.End);
+                if (end is null) { losses.Voices++; continue; }
+                ConnectSlurs(staff, measure, item, end);
+            }
+        }
+
+        private void ConnectSlurs(int staff, Measure measure, Timed item, Note lastPiece)
+        {
+            // Stops first: one note often ends a slur and starts the next.
+            foreach (var (number, isStart, direction) in item.Slurs.OrderBy(s => s.Start))
+            {
+                if (isStart) _openSlurs[(staff, number)] = (item.Note.Id, measure, direction);
+                else if (_openSlurs.Remove((staff, number), out var open))
+                    open.Measure.Slurs.Add(new Slur
+                    {
+                        StartNoteId = open.Note, StartMeasure = open.Measure.Number,
+                        EndNoteId = lastPiece.Id, EndMeasure = measure.Number, Direction = open.Direction
+                    });
+            }
+        }
+
+        private void ReadDirection(XElement el, List<Measure> measures, int position)
+        {
+            int staff = StaffOf(el);
+            var measure = measures[staff];
+            int tick = Math.Max(0, position + Ticks(el.Element("offset")?.Value));
+            var types = el.Elements("direction-type").Elements().ToList();
+
+            foreach (var mark in types.Where(t => t.Name.LocalName == "dynamics").Elements())
+                if (Enum.TryParse(mark.Name.LocalName, true, out DynamicLevel level))
+                    measure.Dynamics.Add(new Dynamic { Level = level, TickOffset = tick });
+
+            foreach (var wedge in types.Where(t => t.Name.LocalName == "wedge"))
+                ReadWedge((string?)wedge.Attribute("type"), staff, measure, tick);
+
+            // Tempo: <sound tempo> is in quarter notes, so prefer it to the printed number.
+            var metronome = types.FirstOrDefault(t => t.Name.LocalName == "metronome");
+            string? bpmText = (string?)el.Element("sound")?.Attribute("tempo") ?? metronome?.Element("per-minute")?.Value;
+            int? bpm = double.TryParse(bpmText, NumberStyles.Float, CultureInfo.InvariantCulture, out double b) && b >= 1
+                ? (int)Math.Round(b) : null;
+            if (bpm is { } tempo && isFirstPart && measure.Number == 1 && tick == 0) score.InitialTempo = tempo;
+
+            bool hidden = legacy || (string?)metronome?.Attribute("print-object") == "no";
+            var words = types.Where(t => t.Name.LocalName == "words").ToList();
+            if ((bpm is not null && !hidden) || (words.Count > 0 && (string?)el.Attribute("directive") == "yes"))
+                measure.TempoMarkings.Add(new TempoMarking
+                    { Text = string.Join(" ", words.Select(w => w.Value)), BPM = bpm, TickOffset = tick });
+            else
+                foreach (var w in words)
+                    measure.Annotations.Add(new TextAnnotation
+                    {
+                        Text = w.Value, TickOffset = tick,
+                        IsBold = (string?)w.Attribute("font-weight") == "bold",
+                        IsItalic = (string?)w.Attribute("font-style") == "italic"
+                    });
+        }
+
+        private void ReadWedge(string? type, int staff, Measure measure, int tick)
+        {
+            if (type is "crescendo" or "diminuendo")
+            {
+                _openWedges[staff] = (measure.Number, tick, type == "crescendo" ? HairpinType.Crescendo : HairpinType.Decrescendo);
+                return;
+            }
+            if (type != "stop" || !_openWedges.Remove(staff, out var open)) return;
+            // The model stores hairpins per measure, so one crossing bar lines is split.
+            for (int n = open.Measure; n <= measure.Number; n++)
+            {
+                if (part.Staves[staff].GetMeasure(n) is not { } m) continue;
+                int from = n == open.Measure ? open.Tick : 0;
+                int to   = n == measure.Number ? tick : m.TimeSignature.TicksPerMeasure;
+                if (to > from) m.Hairpins.Add(new Hairpin { Type = open.Type, StartTick = from, EndTick = to });
+            }
+        }
+
+        private static void ReadBarline(XElement el, List<Measure> measures)
+        {
+            var repeat = el.Element("repeat");
+            var type = MusicXmlNames.BarlineOf(el.Element("bar-style")?.Value, (string?)repeat?.Attribute("direction"));
+            foreach (var m in measures)
+            {
+                if ((string?)el.Attribute("location") == "left") m.StartBarline = type;
+                else m.EndBarline = type;
+                m.RepeatCount = Math.Max(m.RepeatCount, ParseInt((string?)repeat?.Attribute("times"), 1));
+            }
+        }
+    }
+
+    // ── Values ────────────────────────────────────────────────────────
+
+    private static int ParseInt(string? text, int fallback) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : fallback;
+
+    private static Pitch? ParsePitch(XElement? el)
+    {
+        if (el is null || !Enum.TryParse(el.Element("step")?.Value, out NoteName name)) return null;
+        // Quarter-tone alterations round to the nearest semitone.
+        double.TryParse(el.Element("alter")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double alter);
+        return new Pitch(name, (Accidental)Math.Clamp((int)Math.Round(alter), -2, 2), ParseInt(el.Element("octave")?.Value, 4));
     }
 }

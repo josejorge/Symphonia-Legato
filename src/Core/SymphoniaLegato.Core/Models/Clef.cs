@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.0.1
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -26,8 +26,8 @@ public readonly record struct Clef(ClefType Type, int StaffLine = 2, int OctaveS
     {
         ClefType.Treble     => 64 + OctaveShift * 12, // E4
         ClefType.Bass       => 43 + OctaveShift * 12, // G2
-        ClefType.Alto       => 48 + OctaveShift * 12, // C3 (middle of staff)
-        ClefType.Tenor      => 45 + OctaveShift * 12, // A2
+        ClefType.Alto       => 53 + OctaveShift * 12, // F3 (middle C sits on the 3rd line)
+        ClefType.Tenor      => 50 + OctaveShift * 12, // D3 (middle C sits on the 4th line)
         ClefType.Percussion => 60,
         _                   => 60
     };

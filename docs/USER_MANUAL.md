@@ -25,6 +25,15 @@ Notes **flow automatically across bar lines**: when a measure fills up, the next
 note moves to the following measure, and new measures (and new lines/systems) are
 created as needed. Notes never pile up or overlap inside one bar.
 
+### Inserting, chords, ties and slurs
+
+- Click **between two notes** to insert, if the measure has room.
+- Click **above or below a note** to add that pitch as a chord.
+- Turn entry mode off (pencil button) to select notes without adding any.
+- **Tie**: select a note and press the tie button to join it to the next one.
+- **Slur**: press the slur button, then click the first and last note.
+- **Left / Right** move between notes; **Up / Down** change the selected pitch.
+
 ### Keyboard note entry
 
 Type a **letter A–G** to place a note of that pitch. The octave is chosen to be
@@ -112,8 +121,10 @@ The virtual keyboard at the bottom of the screen:
 
 `File → Open` accepts:
 - `.enscore` (native format)
-- `.musicxml` / `.xml` (MusicXML)
+- `.musicxml` / `.xml` / `.mxl` (MusicXML)
 - `.mid` / `.midi` (MIDI)
+
+If something in a file cannot be represented, the status bar says what was left out.
 
 ---
 

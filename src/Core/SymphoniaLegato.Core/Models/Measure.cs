@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -52,6 +52,26 @@ public sealed class Measure
     {
         note.TickOffset = UsedTicks;
         Notes.Add(note);
+    }
+
+    /// <summary>Inserts a note at an index and moves the later ones along.</summary>
+    public void InsertNote(int index, Note note)
+    {
+        Notes.Insert(Math.Clamp(index, 0, Notes.Count), note);
+        RecalculateOffsets();
+    }
+
+    /// <summary>Re-derives every tick offset from the note order, so notes always sit
+    /// back to back. Must run after any insertion, removal or duration change —
+    /// otherwise two notes can end up on the same tick.</summary>
+    public void RecalculateOffsets()
+    {
+        int tick = 0;
+        foreach (var n in Notes)
+        {
+            n.TickOffset = tick;
+            tick += n.Duration.Ticks;
+        }
     }
 }
 

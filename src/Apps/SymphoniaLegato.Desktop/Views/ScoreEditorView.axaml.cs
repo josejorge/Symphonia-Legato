@@ -3,10 +3,12 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
+using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using SymphoniaLegato.Rendering;
 using SymphoniaLegato.Desktop.ViewModels;
 
@@ -14,18 +16,42 @@ namespace SymphoniaLegato.Desktop.Views;
 
 public sealed partial class ScoreEditorView : UserControl
 {
-    public ScoreEditorView() => InitializeComponent();
+    private ScoreEditorViewModel? _vm;
+
+    public ScoreEditorView()
+    {
+        InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            if (_vm is not null) _vm.PropertyChanged -= OnViewModelChanged;
+            _vm = DataContext as ScoreEditorViewModel;
+            if (_vm is not null) _vm.PropertyChanged += OnViewModelChanged;
+        };
+    }
+
+    /// <summary>Keeps the selected note visible when navigating or typing.</summary>
+    private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(ScoreEditorViewModel.SelectedNoteId)) return;
+        // After layout, so a page that was just added already counts.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_vm?.SelectedNoteId is { } id && ScoreCanvas.GetNoteBounds(id) is { } bounds)
+                ScoreCanvas.BringIntoView(bounds);
+        }, DispatcherPriority.Background);
+    }
 
     private void OnNoteClicked(object? sender, NoteClickedEventArgs e)
     {
         if (DataContext is not ScoreEditorViewModel vm) return;
-        vm.SelectNote(e.StaffId, e.MeasureNumber, e.NoteId);
+        vm.ClickNote(e.StaffId, e.MeasureNumber, e.NoteId);
     }
 
     private void OnStaffPositionClicked(object? sender, StaffPositionClickedEventArgs e)
     {
         if (DataContext is not ScoreEditorViewModel vm) return;
-        vm.EnterNoteAtPosition(e.StaffId, e.MeasureNumber, e.StaffPosition, e.Clef, e.KeySignature);
+        vm.EnterNoteAtPosition(e.StaffId, e.MeasureNumber, e.StaffPosition, e.Clef, e.KeySignature,
+            e.InsertIndex, e.ChordNoteId);
     }
 
     // Auto-scroll vertically so the playback cursor stays comfortably in view.

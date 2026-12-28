@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -95,7 +95,9 @@ public sealed class PianoKeyboardControl : Control
 
             double bx = (i + 0.65) * wKeyW;
             var bRect = new Rect(bx, 0, bKeyW, bKeyH);
-            IBrush fill = blackKey.IsPressed ? PressedBlack : BlackKeyBrush;
+            IBrush fill = blackKey.IsPressed ? PressedBlack
+                        : blackKey.IsHighlighted ? HighlightBrush
+                        : BlackKeyBrush;
             ctx.FillRectangle(fill, bRect);
             if (_hoveredKey == blackKey)
                 ctx.FillRectangle(HoverBrush, bRect);

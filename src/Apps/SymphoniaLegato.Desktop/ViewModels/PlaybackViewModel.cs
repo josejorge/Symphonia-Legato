@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 1.2.0
 
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -105,6 +105,9 @@ public sealed partial class PlaybackViewModel : ViewModelBase
 
     partial void OnIsLoopingChanged(bool value) =>
         _engine.IsLooping = value;
+
+    [RelayCommand]
+    private void ToggleMetronome() => MetronomeEnabled = !MetronomeEnabled;
 
     /// <summary>Toggles looping — lets the "L" keyboard shortcut and the Playback menu
     /// drive the same <see cref="IsLooping"/> the toolbar's Loop button already does.

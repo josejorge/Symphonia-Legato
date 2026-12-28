@@ -3,27 +3,29 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.2.0
+// Last edit date: 2026-12-28
+// Version: 2.0.0
 
 using SymphoniaLegato.Core.Models;
 
 namespace SymphoniaLegato.NotationEngine;
 
-internal sealed class AddNoteCommand(Guid staffId, int measureNumber, Note note) : IScoreCommand
+/// <summary>Adds a note at the end of a measure, or at <paramref name="index"/> if given.</summary>
+internal sealed class AddNoteCommand(Guid staffId, int measureNumber, Note note, int? index = null) : IScoreCommand
 {
     public string Description => $"Add {note} to measure {measureNumber}";
 
     public void Execute(Score score)
     {
         var measure = FindMeasure(score);
-        measure?.AddNote(note);
+        measure?.InsertNote(index ?? measure.Notes.Count, note);
     }
 
     public void Undo(Score score)
     {
         var measure = FindMeasure(score);
         measure?.Notes.RemoveAll(n => n.Id == note.Id);
+        measure?.RecalculateOffsets();
     }
 
     private Measure? FindMeasure(Score score) =>
@@ -36,6 +38,7 @@ internal sealed class AddNoteCommand(Guid staffId, int measureNumber, Note note)
 internal sealed class DeleteNoteCommand(Guid staffId, int measureNumber, Guid noteId) : IScoreCommand
 {
     private Note? _deletedNote;
+    private int _index; // so undo puts it back where it was, not at the end
 
     public string Description => $"Delete note {noteId} from measure {measureNumber}";
 
@@ -43,16 +46,18 @@ internal sealed class DeleteNoteCommand(Guid staffId, int measureNumber, Guid no
     {
         var measure = FindMeasure(score);
         if (measure is null) return;
-        _deletedNote = measure.Notes.FirstOrDefault(n => n.Id == noteId);
-        if (_deletedNote is not null)
-            measure.Notes.Remove(_deletedNote);
+        _index = measure.Notes.FindIndex(n => n.Id == noteId);
+        _deletedNote = _index >= 0 ? measure.Notes[_index] : null;
+        if (_deletedNote is null) return;
+        measure.Notes.RemoveAt(_index);
+        measure.RecalculateOffsets(); // close the gap
     }
 
     public void Undo(Score score)
     {
         if (_deletedNote is null) return;
         var measure = FindMeasure(score);
-        measure?.AddNote(_deletedNote);
+        measure?.InsertNote(_index, _deletedNote);
     }
 
     private Measure? FindMeasure(Score score) =>
@@ -134,47 +139,120 @@ internal sealed class TransposeScoreCommand(int semitones) : IScoreCommand
         score.Parts.SelectMany(p => p.Staves).SelectMany(s => s.Measures).SelectMany(m => m.Notes);
 }
 
+/// <summary>Moves a note, with any chord pitches, by diatonic steps or octaves.</summary>
+internal sealed class SetPitchesCommand(Guid staffId, int measureNumber, Guid noteId,
+    Pitch pitch, IReadOnlyList<Pitch> chordNotes) : IScoreCommand
+{
+    private Pitch? _oldPitch;
+    private List<Pitch> _oldChord = [];
+
+    public string Description => $"Change pitch to {pitch}";
+
+    public void Execute(Score score)
+    {
+        if (FindNote(score) is not { } note) return;
+        _oldPitch = note.Pitch;
+        _oldChord = [.. note.ChordNotes];
+        Apply(note, pitch, chordNotes);
+    }
+
+    public void Undo(Score score)
+    {
+        if (FindNote(score) is { } note) Apply(note, _oldPitch, _oldChord);
+    }
+
+    private static void Apply(Note note, Pitch? root, IReadOnlyList<Pitch> chord)
+    {
+        note.Pitch = root;
+        note.ChordNotes.Clear();
+        note.ChordNotes.AddRange(chord);
+    }
+
+    private Note? FindNote(Score score) =>
+        score.Parts.SelectMany(p => p.Staves).FirstOrDefault(s => s.Id == staffId)
+             ?.GetMeasure(measureNumber)?.Notes.FirstOrDefault(n => n.Id == noteId);
+}
+
+/// <summary>Marks a note as tied (or not) to the note that follows it.</summary>
+internal sealed class SetTieCommand(Guid staffId, int measureNumber, Guid noteId, bool tied) : IScoreCommand
+{
+    private bool _previous;
+
+    public string Description => tied ? "Add tie" : "Remove tie";
+
+    public void Execute(Score score)
+    {
+        if (FindNote(score) is not { } note) return;
+        _previous = note.IsTiedTo;
+        note.IsTiedTo = tied;
+    }
+
+    public void Undo(Score score)
+    {
+        if (FindNote(score) is { } note) note.IsTiedTo = _previous;
+    }
+
+    private Note? FindNote(Score score) =>
+        score.Parts.SelectMany(p => p.Staves).FirstOrDefault(s => s.Id == staffId)
+             ?.GetMeasure(measureNumber)?.Notes.FirstOrDefault(n => n.Id == noteId);
+}
+
+/// <summary>Changes the meter from a measure onward, up to the next measure that already
+/// had a different meter — a time signature holds until the next one.</summary>
 internal sealed class ChangeTimeSignatureCommand(int measureNumber, TimeSignature newTimeSig) : IScoreCommand
 {
-    private readonly Dictionary<Guid, TimeSignature> _previous = new();
+    private readonly Dictionary<Guid, TimeSignature> _previous = new(); // keyed by measure id
+    private TimeSignature _previousInitial;
 
     public string Description => $"Change time signature to {newTimeSig} at measure {measureNumber}";
 
     public void Execute(Score score)
     {
-        foreach (var staff in score.Parts.SelectMany(p => p.Staves))
+        _previous.Clear();
+        _previousInitial = score.InitialTimeSignature;
+        foreach (var measure in Affected(score, measureNumber).ToList())
         {
-            var measure = staff.GetMeasure(measureNumber);
-            if (measure is null) continue;
-            _previous[staff.Id] = measure.TimeSignature;
+            _previous[measure.Id] = measure.TimeSignature;
             measure.TimeSignature = newTimeSig;
         }
+        if (measureNumber <= 1) score.InitialTimeSignature = newTimeSig;
     }
 
     public void Undo(Score score)
     {
+        score.InitialTimeSignature = _previousInitial;
+        foreach (var measure in score.Parts.SelectMany(p => p.Staves).SelectMany(s => s.Measures))
+            if (_previous.TryGetValue(measure.Id, out var old)) measure.TimeSignature = old;
+    }
+
+    /// <summary>Every measure, on every staff, that a change at this point would touch.</summary>
+    internal static IEnumerable<Measure> Affected(Score score, int fromMeasure)
+    {
         foreach (var staff in score.Parts.SelectMany(p => p.Staves))
         {
-            if (!_previous.TryGetValue(staff.Id, out var prev)) continue;
-            var measure = staff.GetMeasure(measureNumber);
-            if (measure is not null) measure.TimeSignature = prev;
+            if (staff.GetMeasure(fromMeasure)?.TimeSignature is not { } current) continue;
+            foreach (var m in staff.Measures.Where(m => m.Number >= fromMeasure).OrderBy(m => m.Number)
+                         .TakeWhile(m => m.TimeSignature == current))
+                yield return m;
         }
     }
 }
 
 internal sealed class ChangeKeySignatureCommand(int measureNumber, KeySignature newKeySig) : IScoreCommand
 {
-    private KeySignature? _previous;
+    // Null is a real value here ("no change at this measure"), so keep one entry per staff.
+    private readonly Dictionary<Guid, KeySignature?> _previous = new();
 
     public string Description => $"Change key signature to {newKeySig} at measure {measureNumber}";
 
     public void Execute(Score score)
     {
+        _previous.Clear();
         foreach (var staff in score.Parts.SelectMany(p => p.Staves))
         {
             var measure = staff.GetMeasure(measureNumber);
             if (measure is null) continue;
-            _previous ??= measure.KeySignatureChange ?? score.InitialKeySignature;
+            _previous[staff.Id] = measure.KeySignatureChange;
             measure.KeySignatureChange = newKeySig;
         }
     }
@@ -182,11 +260,39 @@ internal sealed class ChangeKeySignatureCommand(int measureNumber, KeySignature 
     public void Undo(Score score)
     {
         foreach (var staff in score.Parts.SelectMany(p => p.Staves))
-        {
-            var measure = staff.GetMeasure(measureNumber);
-            if (measure is not null) measure.KeySignatureChange = _previous;
-        }
+            if (_previous.TryGetValue(staff.Id, out var old) && staff.GetMeasure(measureNumber) is { } measure)
+                measure.KeySignatureChange = old;
     }
+}
+
+/// <summary>Changes one staff's clef from a measure onward. Pitches stay the same; the
+/// notes move on the staff.</summary>
+internal sealed class ChangeClefCommand(Guid staffId, int measureNumber, Clef clef) : IScoreCommand
+{
+    private Clef? _previousChange;
+    private Clef _previousDefault;
+
+    public string Description => $"Change clef to {clef.Type} at measure {measureNumber}";
+
+    public void Execute(Score score)
+    {
+        if (Find(score) is not { } staff || staff.GetMeasure(measureNumber) is not { } measure) return;
+        _previousChange  = measure.ClefChange;
+        _previousDefault = staff.DefaultClef;
+        // At the very start the clef belongs to the staff itself, not to a "change".
+        if (measureNumber <= 1) { staff.DefaultClef = clef; measure.ClefChange = null; }
+        else measure.ClefChange = clef;
+    }
+
+    public void Undo(Score score)
+    {
+        if (Find(score) is not { } staff || staff.GetMeasure(measureNumber) is not { } measure) return;
+        staff.DefaultClef  = _previousDefault;
+        measure.ClefChange = _previousChange;
+    }
+
+    private Staff? Find(Score score) =>
+        score.Parts.SelectMany(p => p.Staves).FirstOrDefault(s => s.Id == staffId);
 }
 
 internal sealed class AddMeasuresCommand(int afterMeasure, int count) : IScoreCommand

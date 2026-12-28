@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -28,13 +28,13 @@ public sealed class ScorePngExporter
     /// <summary>Returns one PNG per page, at the given DPI and zoom.</summary>
     public IReadOnlyList<byte[]> ExportAllPages(Score score, double dpi = 150, double zoom = 1.0)
     {
-        var options = new LayoutOptions { ForPrinting = true, Zoom = zoom, DPI = dpi };
+        var options = new LayoutOptions { ForPrinting = true, Zoom = zoom };
         var layoutResult = _layout.ComputeLayout(score, options);
         var pages = new List<byte[]>(layoutResult.Pages.Count);
 
         foreach (var page in layoutResult.Pages)
         {
-            var png = RenderPage(page, layoutResult, dpi);
+            var png = RenderPage(page, dpi);
             pages.Add(png);
         }
 
@@ -44,30 +44,33 @@ public sealed class ScorePngExporter
     /// <summary>Returns a single PNG for a specific page number (1-based).</summary>
     public byte[] ExportPage(Score score, int pageNumber = 1, double dpi = 150, double zoom = 1.0)
     {
-        var options = new LayoutOptions { ForPrinting = true, Zoom = zoom, DPI = dpi };
+        var options = new LayoutOptions { ForPrinting = true, Zoom = zoom };
         var layoutResult = _layout.ComputePageLayout(score, options, pageNumber);
 
         if (layoutResult.Pages.Count == 0)
             throw new InvalidOperationException($"Page {pageNumber} does not exist in the score.");
 
-        return RenderPage(layoutResult.Pages[0], layoutResult, dpi);
+        return RenderPage(layoutResult.Pages[0], dpi);
     }
 
-    private static byte[] RenderPage(RenderedPage page, LayoutResult layout, double dpi)
+    private static byte[] RenderPage(RenderedPage page, double dpi)
     {
-        int w = Math.Max(1, (int)page.WidthPx);
-        int h = Math.Max(1, (int)page.HeightPx);
+        // The layout is in 1/96" units; the bitmap's DPI does the scaling. Scaling both
+        // used to push the right and bottom of every page off the image.
+        double w = page.WidthPx, h = page.HeightPx;
+        var pixels = new PixelSize(Math.Max(1, (int)Math.Round(w * dpi / 96)), Math.Max(1, (int)Math.Round(h * dpi / 96)));
 
         var canvas = new ScoreCanvas
         {
-            LayoutResult  = layout,
+            LayoutResult = new LayoutResult { Pages = [page] }, // this page only
+            ShowPageChrome = false,
             ShowHandColoring = false
         };
 
         canvas.Measure(new Size(w, h));
         canvas.Arrange(new Rect(0, 0, w, h));
 
-        var bitmap = new RenderTargetBitmap(new PixelSize(w, h), new Vector(dpi, dpi));
+        var bitmap = new RenderTargetBitmap(pixels, new Vector(dpi, dpi));
         bitmap.Render(canvas);
 
         using var ms = new MemoryStream();

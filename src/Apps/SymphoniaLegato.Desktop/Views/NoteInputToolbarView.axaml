@@ -4,8 +4,8 @@ Description: XAML layout for the note-entry toolbar (duration, dot, rest, accide
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.1.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -18,7 +18,6 @@ Version: 1.0.0
 
     <!-- Input mode toggle -->
     <ToggleButton IsChecked="{Binding InputMode}"
-                  Command="{Binding ToggleInputModeCommand}"
                   ToolTip.Tip="Note entry mode (N) — click to toggle selection mode"
                   Classes="toolbar-btn" Width="32" Height="26" Margin="0,0,2,0"
                   AutomationProperties.Name="Toggle note entry mode">
@@ -33,27 +32,28 @@ Version: 1.0.0
     <TextBlock Text="Note:" VerticalAlignment="Center"
                Foreground="{DynamicResource ForegroundDimColor}" FontSize="11"/>
 
-    <RadioButton GroupName="dur" Content="𝅜" FontSize="16" ToolTip.Tip="Whole (1)"
+    <!-- Fractions, not note glyphs: few system fonts contain the musical symbols. -->
+    <RadioButton GroupName="dur" Content="1" FontSize="12" MinWidth="0" ToolTip.Tip="Whole (1)"
                  Command="{Binding SelectDurationCommand}"
                  CommandParameter="{x:Static models:NoteValue.Whole}"
                  IsChecked="{Binding SelectedDuration.Value, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:NoteValue.Whole}}"/>
-    <RadioButton GroupName="dur" Content="𝅗𝅥" FontSize="16" ToolTip.Tip="Half (2)"
+    <RadioButton GroupName="dur" Content="1/2" FontSize="12" MinWidth="0" ToolTip.Tip="Half (2)"
                  Command="{Binding SelectDurationCommand}"
                  CommandParameter="{x:Static models:NoteValue.Half}"
                  IsChecked="{Binding SelectedDuration.Value, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:NoteValue.Half}}"/>
-    <RadioButton GroupName="dur" Content="♩" FontSize="16" ToolTip.Tip="Quarter (3)"
+    <RadioButton GroupName="dur" Content="1/4" FontSize="12" MinWidth="0" ToolTip.Tip="Quarter (3)"
                  Command="{Binding SelectDurationCommand}"
                  CommandParameter="{x:Static models:NoteValue.Quarter}"
                  IsChecked="{Binding SelectedDuration.Value, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:NoteValue.Quarter}}"/>
-    <RadioButton GroupName="dur" Content="♪" FontSize="16" ToolTip.Tip="Eighth (4)"
+    <RadioButton GroupName="dur" Content="1/8" FontSize="12" MinWidth="0" ToolTip.Tip="Eighth (4)"
                  Command="{Binding SelectDurationCommand}"
                  CommandParameter="{x:Static models:NoteValue.Eighth}"
                  IsChecked="{Binding SelectedDuration.Value, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:NoteValue.Eighth}}"/>
-    <RadioButton GroupName="dur" Content="𝅘𝅥𝅯" FontSize="16" ToolTip.Tip="16th (5)"
+    <RadioButton GroupName="dur" Content="1/16" FontSize="12" MinWidth="0" ToolTip.Tip="16th (5)"
                  Command="{Binding SelectDurationCommand}"
                  CommandParameter="{x:Static models:NoteValue.Sixteenth}"
                  IsChecked="{Binding SelectedDuration.Value, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:NoteValue.Sixteenth}}"/>
-    <RadioButton GroupName="dur" Content="𝅘𝅥𝅰" FontSize="16" ToolTip.Tip="32nd (6)"
+    <RadioButton GroupName="dur" Content="1/32" FontSize="12" MinWidth="0" ToolTip.Tip="32nd (6)"
                  Command="{Binding SelectDurationCommand}"
                  CommandParameter="{x:Static models:NoteValue.ThirtySecond}"
                  IsChecked="{Binding SelectedDuration.Value, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:NoteValue.ThirtySecond}}"/>
@@ -61,11 +61,11 @@ Version: 1.0.0
     <Separator Width="1" Margin="3,4" Background="{DynamicResource BorderBrush}"/>
 
     <!-- Dot / Rest -->
-    <ToggleButton IsChecked="{Binding Dotted}"    Command="{Binding ToggleDotCommand}"
-                  ToolTip.Tip="Dotted (D)" Content="." FontSize="18" Width="26" Height="26"
+    <ToggleButton IsChecked="{Binding Dotted}"
+                  ToolTip.Tip="Dotted (.)" Content="•" FontSize="16" Width="26" Height="26" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                   AutomationProperties.Name="Toggle dotted"/>
-    <ToggleButton IsChecked="{Binding InputRest}"  Command="{Binding ToggleRestCommand}"
-                  ToolTip.Tip="Rest (R)" Content="𝄽" FontSize="16" Width="26" Height="26"
+    <ToggleButton IsChecked="{Binding InputRest}"
+                  ToolTip.Tip="Rest (R)" Content="𝄽" FontSize="16" Width="26" Height="26" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                   AutomationProperties.Name="Toggle rest"/>
 
     <Separator Width="1" Margin="3,4" Background="{DynamicResource BorderBrush}"/>
@@ -124,18 +124,18 @@ Version: 1.0.0
     <Separator Width="1" Margin="3,4" Background="{DynamicResource BorderBrush}"/>
 
     <!-- Slur / Tie -->
-    <ToggleButton IsChecked="{Binding EnteringSlur}" Command="{Binding ToggleSlurCommand}"
-                  ToolTip.Tip="Slur (S) — click a note to start, click another to end"
-                  FontSize="13" Width="26" Height="26"
+    <ToggleButton IsChecked="{Binding EnteringSlur}"
+                  ToolTip.Tip="Slur (S) — starts at the selected note; click the note where it ends"
+                  FontSize="13" Width="26" Height="26" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                   AutomationProperties.Name="Toggle slur entry">
-      <TextBlock Text="⌣"/>
+      <TextBlock Text="⌒"/>
     </ToggleButton>
-    <ToggleButton IsChecked="{Binding EnteringTie}" Command="{Binding ToggleTieCommand}"
-                  ToolTip.Tip="Tie (T) — ties selected note to next note of same pitch"
-                  FontSize="13" Width="26" Height="26"
-                  AutomationProperties.Name="Toggle tie entry">
+    <Button Command="{Binding ToggleTieCommand}" Classes="toolbar-btn"
+            ToolTip.Tip="Tie (T) — ties the selected note to the next note of the same pitch"
+            FontSize="13" Width="26" Height="26"
+            AutomationProperties.Name="Tie to next note">
       <TextBlock Text="∪"/>
-    </ToggleButton>
+    </Button>
 
     <Separator Width="1" Margin="3,4" Background="{DynamicResource BorderBrush}"/>
 

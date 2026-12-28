@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -23,6 +23,13 @@ public sealed class RenderedPage
     public int PageNumber { get; init; }
     public double WidthPx { get; init; }
     public double HeightPx { get; init; }
+    /// <summary>Title block; empty on every page but the first.</summary>
+    public string Title { get; init; } = string.Empty;
+    public string Subtitle { get; init; } = string.Empty;
+    public string Composer { get; init; } = string.Empty;
+    /// <summary>Top of the title block, and pixels per staff space (for its font sizes).</summary>
+    public double TitleY { get; init; }
+    public double StaffSpace { get; init; }
     public IReadOnlyList<RenderedSystem> Systems { get; init; } = [];
 }
 
@@ -57,6 +64,28 @@ public sealed class RenderedMeasure
     public double NotesStartX { get; init; }
     /// <summary>Right edge of the note area (just inside the closing bar line).</summary>
     public double NotesEndX { get; init; }
+    /// <summary>Left edge of each header symbol (meaningful when the matching Show… is true).</summary>
+    public double ClefX { get; init; }
+    public double KeySignatureX { get; init; }
+    public double TimeSignatureX { get; init; }
+    /// <summary>When a key change removes all accidentals: the old key, drawn as naturals.</summary>
+    public int CancelledFifths { get; init; }
+    /// <summary>Tick → X for every note column, ascending, ending at the bar line. Spacing
+    /// is not linear in time, so the playback cursor must go through this map.</summary>
+    public IReadOnlyList<(int Tick, double X)> Columns { get; init; } = [];
+
+    /// <summary>X of a tick inside this measure, interpolated between note columns.</summary>
+    public double XAtTick(double tick)
+    {
+        for (int i = 1; i < Columns.Count; i++)
+        {
+            var (t0, x0) = Columns[i - 1];
+            var (t1, x1) = Columns[i];
+            if (tick <= t1) return x0 + (x1 - x0) * Math.Clamp((tick - t0) / Math.Max(1, t1 - t0), 0, 1);
+        }
+        return NotesEndX;
+    }
+
     public BarlineType StartBarline { get; init; }
     public BarlineType EndBarline { get; init; }
     public bool ShowClef { get; init; }
@@ -94,6 +123,7 @@ public sealed class RenderedSlur
     public double Cp2X { get; init; }
     public double Cp2Y { get; init; }
     public bool CurvesUp { get; init; }
+    public bool IsTie { get; init; }
 }
 
 /// <summary>A rendered dynamic marking.</summary>
@@ -121,6 +151,7 @@ public sealed class RenderedBeam
     public double EndX { get; init; }
     public double EndY { get; init; }
     public int BeamLevel { get; init; }  // 0 = primary beam, 1 = secondary (16th), etc.
+    public double Thickness { get; init; } // coordinates are the beam's centre line
 }
 
 /// <summary>A note/rest/chord element with its absolute render position and all notation metadata.</summary>
@@ -147,7 +178,10 @@ public sealed class RenderedNoteElement
 
     // Stem
     public StemDirection Stem { get; init; }
-    public double StemEndY { get; init; }  // absolute Y of stem tip
+    /// <summary>X of the stem, and Y of the notehead it starts from (the far one in a chord).</summary>
+    public double StemX { get; init; }
+    public double StemStartY { get; init; }
+    public double StemEndY { get; set; }  // absolute Y of stem tip; beaming adjusts it
 
     // Beam
     public int BeamGroup { get; init; }
@@ -166,6 +200,15 @@ public sealed class RenderedNoteElement
 
     // Chord notes (additional pitches, with their staff positions)
     public IReadOnlyList<(int StaffPosition, bool ShowAccidental, Accidental Accidental)> ChordPositions { get; init; } = [];
+    /// <summary>X of each chord notehead — adjacent steps are drawn side by side.</summary>
+    public IReadOnlyList<double> ChordX { get; init; } = [];
+
+    /// <summary>Staff positions of the ledger lines a notehead needs.</summary>
+    public static IEnumerable<int> LedgerPositions(int staffPosition)
+    {
+        for (int p = 11; p <= staffPosition; p += 2) yield return p;   // above the staff
+        for (int p = -1; p >= staffPosition; p -= 2) yield return p;   // below the staff
+    }
 
     // Lyrics (verse → text)
     public IReadOnlyList<(int Verse, string Text, LyricSyllable Syllable)> Lyrics { get; init; } = [];

@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -14,9 +14,22 @@ namespace SymphoniaLegato.NotationEngine;
 
 internal sealed class AddDynamicCommand(Guid staffId, int measureNumber, Dynamic dynamic) : IScoreCommand
 {
+    private List<Dynamic> _replaced = [];
     public string Description => $"Add dynamic {dynamic.Symbol} in measure {measureNumber}";
-    public void Execute(Score score) => FindMeasure(score)?.Dynamics.Add(dynamic);
-    public void Undo(Score score)   => FindMeasure(score)?.Dynamics.RemoveAll(d => d.Id == dynamic.Id);
+    public void Execute(Score score)
+    {
+        if (FindMeasure(score) is not { } measure) return;
+        // One dynamic per beat: a second one replaces the first instead of overprinting it.
+        _replaced = measure.Dynamics.Where(d => d.TickOffset == dynamic.TickOffset).ToList();
+        measure.Dynamics.RemoveAll(_replaced.Contains);
+        measure.Dynamics.Add(dynamic);
+    }
+    public void Undo(Score score)
+    {
+        if (FindMeasure(score) is not { } measure) return;
+        measure.Dynamics.RemoveAll(d => d.Id == dynamic.Id);
+        measure.Dynamics.AddRange(_replaced);
+    }
     private Measure? FindMeasure(Score score) =>
         score.Parts.SelectMany(p => p.Staves)
              .FirstOrDefault(s => s.Id == staffId)?.GetMeasure(measureNumber);

@@ -1,0 +1,25 @@
+<!--
+File: UnsavedChangesWindow.axaml
+Description: Asks whether to save, discard or keep editing before the current score is replaced or closed.
+Author: Jose-Jorge HERNANDEZ
+Company: N/A (personal open-source project, MIT licensed)
+Date: 2026-12-28
+Last edit date: 2026-12-28
+Version: 1.0.0
+-->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SymphoniaLegato.Desktop.Views.UnsavedChangesWindow"
+        Title="Unsaved changes" Width="400" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource SurfaceBackground}">
+  <StackPanel Margin="20" Spacing="18">
+    <TextBlock Text="This score has changes that are not saved." TextWrapping="Wrap"
+               Foreground="{DynamicResource ForegroundColor}"/>
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button Content="_Save" Click="OnSave" IsDefault="True"/>
+      <Button Content="_Don't save" Click="OnDiscard"/>
+      <Button Content="Cancel" Click="OnCancel" IsCancel="True"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

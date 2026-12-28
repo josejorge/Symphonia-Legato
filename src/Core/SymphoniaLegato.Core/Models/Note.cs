@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -32,7 +32,10 @@ public sealed class Note
     public int TickOffset { get; set; }
 
     public bool IsRest => Pitch is null;
+    /// <summary>Derived: the previous note is tied into this one (set by ScorePostProcessor).</summary>
     public bool IsTiedFrom { get; set; }
+    /// <summary>This note is tied to the next one. Ignored while the next note has a
+    /// different pitch, so deleting and undoing never corrupts a tie.</summary>
     public bool IsTiedTo { get; set; }
     public bool IsSlurStart { get; set; }
     public bool IsSlurEnd { get; set; }
@@ -67,6 +70,9 @@ public sealed class Note
     // ── Accidentals ─────────────────────────────────────────────────
     /// <summary>True when this note needs an explicit accidental drawn.</summary>
     public bool ShowAccidental { get; set; }
+
+    /// <summary>Same as <see cref="ShowAccidental"/>, one entry per <see cref="ChordNotes"/> pitch.</summary>
+    public List<bool> ChordShowAccidentals { get; init; } = [];
 
     // ── Lyrics ──────────────────────────────────────────────────────
     public List<Lyric> Lyrics { get; init; } = [];

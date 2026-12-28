@@ -3,15 +3,14 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 2.0.0
 
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Interaction;
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Interfaces;
 using SymphoniaLegato.Core.Models;
-using MidiTimeSignature = Melanchall.DryWetMidi.Interaction.TimeSignature;
 using DomainTimeSignature = SymphoniaLegato.Core.Models.TimeSignature;
 using MidiNote = Melanchall.DryWetMidi.Interaction.Note;
 using DomainNote = SymphoniaLegato.Core.Models.Note;
@@ -20,7 +19,7 @@ namespace SymphoniaLegato.ImportExport;
 
 /// <summary>
 /// Imports a Standard MIDI File (.mid) into a <see cref="Score"/>.
-/// Maps each MIDI track to a <see cref="Part"/> with one <see cref="Staff"/>.
+/// Each instrument (track and channel) becomes a <see cref="Part"/> with one <see cref="Staff"/>.
 /// </summary>
 public sealed class MidiImporter : IScoreImporter
 {
@@ -45,99 +44,112 @@ public sealed class MidiImporter : IScoreImporter
         return Task.FromResult(score);
     }
 
+    /// <summary>Note starts and ends are rounded to this grid (a 32nd note).</summary>
+    private const int Grid = (int)NoteValue.ThirtySecond;
+    private const int DrumChannel = 9;
+    private const int DefaultPpq = 480;
+
     private static Score ConvertToScore(MidiFile midiFile)
     {
         var score = new Score { Title = "Imported from MIDI" };
-
-        double ppq = midiFile.TimeDivision is TicksPerQuarterNoteTimeDivision tpq
-            ? tpq.TicksPerQuarterNote
-            : 480.0;
+        double ppq = midiFile.TimeDivision is TicksPerQuarterNoteTimeDivision tpq ? tpq.TicksPerQuarterNote : DefaultPpq;
+        // Divide only at the end: 1024/480 is 2.13, and rounding that to 2 first (as this
+        // did before) made every note drift earlier the further it was into the piece.
+        int ToTicks(long midi) => (int)Math.Round(midi * Duration.Quarter.Ticks / ppq / Grid) * Grid;
 
         var tempoMap = midiFile.GetTempoMap();
-        int trackIndex = 0;
+        score.InitialTempo = Math.Max(1, (int)Math.Round(tempoMap.GetTempoAtTime(new MidiTimeSpan(0)).BeatsPerMinute));
 
-        foreach (var track in midiFile.GetTrackChunks())
+        var meters = tempoMap.GetTimeSignatureChanges()
+            .Select(c => (Tick: ToTicks(c.Time), Value: new DomainTimeSignature(c.Value.Numerator, c.Value.Denominator))).ToList();
+        score.InitialTimeSignature = meters.Where(m => m.Tick == 0).Select(m => (DomainTimeSignature?)m.Value).LastOrDefault()
+                                     ?? DomainTimeSignature.Common;
+
+        // One staff per track and channel: a "format 0" file keeps every instrument in one track.
+        var groups = midiFile.GetTrackChunks()
+            .SelectMany(t => t.GetNotes().GroupBy(n => (int)n.Channel).Select(g => (Track: t, Channel: g.Key, Notes: g.ToList())))
+            .ToList();
+        if (groups.RemoveAll(g => g.Channel == DrumChannel) > 0)
+            score.ImportWarnings.Add("Drum tracks were left out");
+
+        int endTick = groups.Count == 0 ? 0 : groups.Max(g => g.Notes.Max(n => ToTicks(n.Time + n.Length)));
+        var bars = BuildBars(score.InitialTimeSignature, meters, endTick);
+        bool shortened = false;
+
+        foreach (var (track, channel, notes) in groups)
         {
-            var notes = track.GetNotes().OrderBy(n => n.Time).ToList();
-            if (notes.Count == 0) { trackIndex++; continue; }
-
-            var part = new Part { Name = $"Track {trackIndex + 1}" };
+            string name = track.Events.OfType<SequenceTrackNameEvent>().FirstOrDefault()?.Text is { Length: > 0 } text
+                ? text : $"Track {score.Parts.Count + 1}";
+            var program = track.Events.OfType<ProgramChangeEvent>().FirstOrDefault(e => e.Channel == channel)?.ProgramNumber;
+            var part = new Part { Name = name, ShortName = name[..Math.Min(4, name.Length)], OrderIndex = score.Parts.Count };
             var staff = new Staff
             {
-                Name = part.Name,
-                Instrument = Instrument.GrandPiano,
-                DefaultClef = DetectClef(notes, ppq)
+                Name = name,
+                Instrument = new Instrument { Name = name, ShortName = part.ShortName, MidiProgram = program is { } p ? (byte)p : 0 },
+                DefaultClef = notes.Average(n => (double)n.NoteNumber) >= 60 ? Clef.Treble : Clef.Bass
             };
+            for (int i = 0; i < bars.Count; i++)
+                staff.Measures.Add(new Measure { Number = i + 1, TimeSignature = bars[i].Meter });
 
-            ConvertNotes(notes, staff, ppq, score.InitialTimeSignature);
+            shortened |= FillStaff(staff, bars, notes
+                .Select(n => (Start: ToTicks(n.Time), End: Math.Max(ToTicks(n.Time) + Grid, ToTicks(n.Time + n.Length)), Note: n))
+                .GroupBy(n => n.Start).OrderBy(g => g.Key)
+                .Select(g => (g.Key, g.Max(n => n.End), g.OrderBy(n => (int)n.Note.NoteNumber).Select(n => n.Note).ToList())).ToList());
+
             part.Staves.Add(staff);
             score.Parts.Add(part);
-            trackIndex++;
         }
 
+        if (shortened) score.ImportWarnings.Add("Overlapping notes were shortened: each staff holds one voice");
+        if (score.Parts.Count == 0) throw new InvalidDataException("The MIDI file contains no notes");
         return score;
     }
 
-    private static Clef DetectClef(List<MidiNote> notes, double ppq)
+    /// <summary>Lays out bar lines over the whole piece, following meter changes.</summary>
+    private static List<(int Start, DomainTimeSignature Meter)> BuildBars(DomainTimeSignature initial,
+        List<(int Tick, DomainTimeSignature Value)> changes, int endTick)
     {
-        double avgMidi = notes.Average(n => (double)n.NoteNumber);
-        return avgMidi >= 60 ? Clef.Treble : Clef.Bass;
+        var bars = new List<(int, DomainTimeSignature)>();
+        int start = 0;
+        do
+        {
+            var meter = changes.Where(c => c.Tick <= start).Select(c => (DomainTimeSignature?)c.Value).LastOrDefault() ?? initial;
+            bars.Add((start, meter));
+            start += meter.TicksPerMeasure;
+        } while (start < endTick);
+        return bars;
     }
 
-    private static void ConvertNotes(
-        List<MidiNote> midiNotes,
-        Staff staff, double ppq, DomainTimeSignature ts)
+    /// <summary>Writes chords into the bars: ends each at the next one's start, and ties
+    /// whatever crosses a bar line. Returns true if a note lost audible length.</summary>
+    private static bool FillStaff(Staff staff, List<(int Start, DomainTimeSignature Meter)> bars,
+        List<(int Start, int End, List<MidiNote> Notes)> chords)
     {
-        int ticksPerMeasure = ts.TicksPerMeasure;
-        int domainPerMidi   = (int)(Duration.Quarter.Ticks / ppq);
-
-        // Group into measures
-        var byMeasure = new SortedDictionary<int, List<(int startTick, int endTick, int midi, int velocity)>>();
-        foreach (var mn in midiNotes)
+        bool shortened = false;
+        int bar = 0;
+        for (int c = 0; c < chords.Count; c++)
         {
-            int startDomain = (int)(mn.Time * domainPerMidi);
-            int endDomain   = (int)((mn.Time + mn.Length) * domainPerMidi);
-            int measureNum  = startDomain / ticksPerMeasure + 1;
-            int offsetTick  = startDomain % ticksPerMeasure;
-
-            if (!byMeasure.TryGetValue(measureNum, out var list))
+            var (start, end, notes) = chords[c];
+            if (c + 1 < chords.Count && end > chords[c + 1].Start)
             {
-                list = [];
-                byMeasure[measureNum] = list;
+                shortened |= end - chords[c + 1].Start > Grid; // a slight overlap is just legato
+                end = chords[c + 1].Start;
             }
-            list.Add((offsetTick, endDomain - startDomain, mn.NoteNumber, mn.Velocity));
-        }
 
-        foreach (var (mNum, noteData) in byMeasure)
-        {
-            var measure = staff.GetOrAddMeasure(mNum, ts);
-            foreach (var (offset, dur, midi, vel) in noteData)
+            while (start < end)
             {
-                var pitch = Pitch.FromMidi(midi);
-                var duration = QuantizeDuration(dur);
+                while (start >= bars[bar].Start + bars[bar].Meter.TicksPerMeasure) bar++;
+                int barStart = bars[bar].Start;
+                int stop = Math.Min(end, barStart + bars[bar].Meter.TicksPerMeasure);
                 var note = new DomainNote
                 {
-                    Pitch = pitch,
-                    Duration = duration,
-                    TickOffset = offset,
-                    Velocity = vel
+                    Pitch = Pitch.FromMidi(notes[0].NoteNumber), Velocity = notes.Max(n => (int)n.Velocity), IsTiedTo = stop < end
                 };
-                measure.Notes.Add(note);
+                note.ChordNotes.AddRange(notes.Skip(1).Select(n => Pitch.FromMidi(n.NoteNumber)).Where(p => p != note.Pitch).Distinct());
+                NoteSequencer.Place(staff.Measures[bar], note, start - barStart, stop - barStart);
+                start = stop;
             }
-            measure.Notes.Sort((a, b) => a.TickOffset.CompareTo(b.TickOffset));
         }
-    }
-
-    private static Duration QuantizeDuration(int ticks)
-    {
-        // Find closest standard duration
-        var candidates = new[]
-        {
-            Duration.Whole, Duration.DottedHalf, Duration.Half,
-            Duration.DottedQuarter, Duration.Quarter,
-            Duration.DottedEighth, Duration.Eighth,
-            Duration.Sixteenth, Duration.ThirtySecond
-        };
-        return candidates.MinBy(d => Math.Abs(d.Ticks - ticks));
+        return shortened;
     }
 }

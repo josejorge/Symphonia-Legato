@@ -3,10 +3,11 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using System.Collections.ObjectModel;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SymphoniaLegato.Core.Interfaces;
@@ -75,20 +76,22 @@ public sealed partial class PianoKeyboardViewModel : ViewModelBase
         key.IsPressed = false;
     }
 
-    private void OnNotePlayed(object? sender, NotePlayedEventArgs e)
-    {
-        var key = Keys.FirstOrDefault(k => k.Pitch.MidiNumber == e.Pitch.MidiNumber);
-        if (key is not null)
-        {
-            key.IsHighlighted = true;
-            // Reset after short delay (fire-and-forget)
-            _ = ResetHighlightAsync(key);
-        }
-    }
+    /// <summary>How long a key stays lit after its note starts.</summary>
+    private const int HighlightMs = 200;
 
-    private static async Task ResetHighlightAsync(PianoKey key)
-    {
-        await Task.Delay(200);
-        key.IsHighlighted = false;
-    }
+    /// <summary>Raised on the UI thread when a key's lit state changes and needs repainting.</summary>
+    public event EventHandler? KeyStateChanged;
+
+    // The engine raises this on its own thread; keys are only touched on the UI thread.
+    private void OnNotePlayed(object? sender, NotePlayedEventArgs e) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            var key = Keys.FirstOrDefault(k => k.Pitch.MidiNumber == e.Pitch.MidiNumber);
+            if (key is null) return;
+            key.IsHighlighted = true;
+            KeyStateChanged?.Invoke(this, EventArgs.Empty);
+            await Task.Delay(HighlightMs);
+            key.IsHighlighted = false;
+            KeyStateChanged?.Invoke(this, EventArgs.Empty);
+        });
 }

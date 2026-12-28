@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 1.2.0
 
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -25,6 +25,9 @@ public sealed partial class SyncSettingsViewModel : ViewModelBase
     [ObservableProperty] private string _syncFolder = string.Empty;
     [ObservableProperty] private string _statusText = "No sync folder configured";
     [ObservableProperty] private bool   _isBusy;
+
+    /// <summary>Supplies the file of the open score, or null if it was never saved.</summary>
+    public Func<string?>? CurrentScorePath { get; set; }
 
     public ObservableCollection<SyncedScoreInfo> RemoteScores { get; } = [];
     public event EventHandler? CloseRequested;
@@ -71,15 +74,17 @@ public sealed partial class SyncSettingsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task PushCurrentScoreAsync(string? localPath)
+    private async Task PushCurrentScoreAsync()
     {
-        if (string.IsNullOrWhiteSpace(localPath) || string.IsNullOrWhiteSpace(SyncFolder)) return;
+        if (string.IsNullOrWhiteSpace(SyncFolder)) { StatusText = "Choose a sync folder first"; return; }
+        if (CurrentScorePath?.Invoke() is not { } localPath) { StatusText = "Save the score first"; return; }
 
         IsBusy = true;
         try
         {
             var result = await _sync.PushAsync(localPath, SyncFolder);
-            StatusText = result.Success ? $"Pushed: {result.Path}" : $"Error: {result.Message}";
+            StatusText = !result.Success ? $"Error: {result.Message}"
+                : result.Message is { Length: > 0 } note ? note : $"Pushed: {result.Path}";
             RefreshRemoteList();
         }
         catch (Exception ex)

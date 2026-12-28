@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using LibGit2Sharp;
 using Microsoft.Extensions.Logging;
@@ -28,6 +28,7 @@ public sealed class ScoreVersionControl : IDisposable
     /// <summary>Opens or initialises a git repository at <paramref name="repoPath"/>.</summary>
     public void Open(string repoPath)
     {
+        _repo?.Dispose(); // switching scores must not leak the previous repository
         if (Repository.IsValid(repoPath))
         {
             _repo = new Repository(repoPath);
@@ -41,15 +42,45 @@ public sealed class ScoreVersionControl : IDisposable
         }
     }
 
-    /// <summary>Stages all changes and creates a commit with <paramref name="message"/>.</summary>
-    public void Commit(string message, string authorName = "Symphonia User", string authorEmail = "user@symphonia.local")
+    /// <summary>Working folder of the repository containing a file, or null if there is none.</summary>
+    public static string? FindRepository(string filePath) =>
+        Repository.Discover(Path.GetDirectoryName(Path.GetFullPath(filePath))) is { } gitDir
+            ? new DirectoryInfo(gitDir).Parent?.FullName : null;
+
+    /// <summary>True if the file (or, with null, anything) differs from the last commit.</summary>
+    public bool HasChanges(string? filePath = null) => _repo is not null &&
+        (filePath is null ? _repo.RetrieveStatus().IsDirty
+            : _repo.RetrieveStatus(Relative(filePath)) is not (FileStatus.Unaltered or FileStatus.Ignored or FileStatus.Nonexistent));
+
+    /// <summary>Writes a file's content from a commit into the working folder, without
+    /// moving HEAD (a detached HEAD would strand every later commit).</summary>
+    public void RestoreFile(string sha, string filePath)
+    {
+        if (_repo is null) throw new InvalidOperationException("Repository not open");
+        var commit = _repo.Lookup<Commit>(sha) ?? throw new InvalidOperationException($"Commit {sha} not found");
+        if (commit[Relative(filePath)]?.Target is not Blob blob)
+            throw new InvalidOperationException("That version does not contain this score");
+        using var source = blob.GetContentStream();
+        using var target = File.Create(filePath);
+        source.CopyTo(target);
+        _logger.LogInformation("Restored file from commit {SHA}", sha);
+    }
+
+    /// <summary>Path relative to the repository root, with the forward slashes git expects.</summary>
+    private string Relative(string filePath) =>
+        Path.GetRelativePath(_repo!.Info.WorkingDirectory, Path.GetFullPath(filePath)).Replace('\\', '/');
+
+    /// <summary>Stages all changes, or only <paramref name="filePath"/>, and creates a commit with <paramref name="message"/>.</summary>
+    public void Commit(string message, string authorName = "Symphonia User", string authorEmail = "user@symphonia.local",
+        string? filePath = null)
     {
         if (_repo is null) throw new InvalidOperationException("Repository not open");
 
-        Commands.Stage(_repo, "*");
+        // Commit just the score when told which one: its folder may hold unrelated files.
+        Commands.Stage(_repo, filePath is null ? "*" : Relative(filePath));
 
-        var status = _repo.RetrieveStatus();
-        if (!status.IsDirty)
+        var tip = _repo.Head.Tip?.Tree;
+        if (_repo.Diff.Compare<TreeChanges>(tip, DiffTargets.Index).Count == 0)
         {
             _logger.LogDebug("Nothing to commit");
             return;

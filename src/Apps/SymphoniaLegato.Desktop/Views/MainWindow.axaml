@@ -4,13 +4,14 @@ Description: XAML layout for the main window — menu bar, toolbar, score editor
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
-Last edit date: 2026-09-15
-Version: 1.4.0
+Last edit date: 2026-12-28
+Version: 1.5.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SymphoniaLegato.Desktop.ViewModels"
         xmlns:views="using:SymphoniaLegato.Desktop.Views"
+        xmlns:models="using:SymphoniaLegato.Core.Models"
         xmlns:svc="using:SymphoniaLegato.Desktop.Services"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         x:Class="SymphoniaLegato.Desktop.Views.MainWindow"
@@ -102,12 +103,51 @@ Version: 1.4.0
       </MenuItem>
 
       <MenuItem Header="_Score">
-        <MenuItem Header="Add _Measures"/>
+        <MenuItem Header="Add _Measures">
+          <MenuItem Header="Add 1 at the end"  Command="{Binding ScoreEditor.AddMeasuresCommand}" CommandParameter="1"/>
+          <MenuItem Header="Add 4 at the end"  Command="{Binding ScoreEditor.AddMeasuresCommand}" CommandParameter="4"/>
+          <MenuItem Header="Add 16 at the end" Command="{Binding ScoreEditor.AddMeasuresCommand}" CommandParameter="16"/>
+          <MenuItem Header="Insert 1 after the current measure" Command="{Binding ScoreEditor.InsertMeasureCommand}"/>
+        </MenuItem>
+        <MenuItem Header="_Delete Current Measure" Command="{Binding ScoreEditor.DeleteMeasureCommand}"/>
         <MenuItem Header="Score _Properties..." Command="{Binding ShowScorePropertiesCommand}"/>
         <Separator/>
-        <MenuItem Header="Key Signature..."/>
-        <MenuItem Header="Time Signature..."/>
-        <MenuItem Header="Clef..."/>
+        <!-- These act from the current measure onward (shown in the status bar). -->
+        <MenuItem Header="_Key Signature" AutomationProperties.Name="Key signature">
+          <MenuItem Header="C major / A minor" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="0"/>
+          <MenuItem Header="G major / E minor (1♯)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="1"/>
+          <MenuItem Header="D major / B minor (2♯)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="2"/>
+          <MenuItem Header="A major / F♯ minor (3♯)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="3"/>
+          <MenuItem Header="E major / C♯ minor (4♯)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="4"/>
+          <MenuItem Header="B major / G♯ minor (5♯)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="5"/>
+          <MenuItem Header="F♯ major / D♯ minor (6♯)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="6"/>
+          <MenuItem Header="C♯ major / A♯ minor (7♯)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="7"/>
+          <MenuItem Header="F major / D minor (1♭)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="-1"/>
+          <MenuItem Header="B♭ major / G minor (2♭)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="-2"/>
+          <MenuItem Header="E♭ major / C minor (3♭)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="-3"/>
+          <MenuItem Header="A♭ major / F minor (4♭)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="-4"/>
+          <MenuItem Header="D♭ major / B♭ minor (5♭)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="-5"/>
+          <MenuItem Header="G♭ major / E♭ minor (6♭)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="-6"/>
+          <MenuItem Header="C♭ major / A♭ minor (7♭)" Command="{Binding ScoreEditor.SetKeySignatureCommand}" CommandParameter="-7"/>
+        </MenuItem>
+        <MenuItem Header="_Time Signature" AutomationProperties.Name="Time signature">
+          <MenuItem Header="2/4" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="2/4"/>
+          <MenuItem Header="3/4" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="3/4"/>
+          <MenuItem Header="4/4" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="4/4"/>
+          <MenuItem Header="5/4" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="5/4"/>
+          <MenuItem Header="2/2" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="2/2"/>
+          <MenuItem Header="3/8" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="3/8"/>
+          <MenuItem Header="6/8" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="6/8"/>
+          <MenuItem Header="7/8" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="7/8"/>
+          <MenuItem Header="9/8" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="9/8"/>
+          <MenuItem Header="12/8" Command="{Binding ScoreEditor.SetTimeSignatureCommand}" CommandParameter="12/8"/>
+        </MenuItem>
+        <MenuItem Header="_Clef" AutomationProperties.Name="Clef">
+          <MenuItem Header="Treble" Command="{Binding ScoreEditor.SetClefCommand}" CommandParameter="{x:Static models:ClefType.Treble}"/>
+          <MenuItem Header="Bass" Command="{Binding ScoreEditor.SetClefCommand}" CommandParameter="{x:Static models:ClefType.Bass}"/>
+          <MenuItem Header="Alto" Command="{Binding ScoreEditor.SetClefCommand}" CommandParameter="{x:Static models:ClefType.Alto}"/>
+          <MenuItem Header="Tenor" Command="{Binding ScoreEditor.SetClefCommand}" CommandParameter="{x:Static models:ClefType.Tenor}"/>
+        </MenuItem>
         <Separator/>
         <MenuItem Header="_Transpose" AutomationProperties.Name="Transpose whole score">
           <MenuItem Header="Up an _Octave"    Command="{Binding ScoreEditor.TransposeCommand}" CommandParameter="12"/>
@@ -118,11 +158,11 @@ Version: 1.4.0
       </MenuItem>
 
       <MenuItem Header="_Playback">
-        <MenuItem Header="_Play / Pause"   InputGesture="Space"/>
-        <MenuItem Header="_Stop"           InputGesture="Escape"/>
+        <MenuItem Header="_Play / Pause"   Command="{Binding PlaybackVm.PlayPauseCommand}" InputGesture="Space"/>
+        <MenuItem Header="_Stop"           Command="{Binding PlaybackVm.StopCommand}" InputGesture="Escape"/>
         <MenuItem Header="_Loop"           Command="{Binding PlaybackVm.ToggleLoopCommand}" InputGesture="L"/>
         <Separator/>
-        <MenuItem Header="Metronome"/>
+        <MenuItem Header="_Metronome Click" Command="{Binding PlaybackVm.ToggleMetronomeCommand}"/>
         <Separator/>
         <MenuItem Header="_MIDI / Audio Settings..." Command="{Binding ShowMidiSettingsCommand}"/>
       </MenuItem>
@@ -153,7 +193,7 @@ Version: 1.4.0
       </MenuItem>
 
       <MenuItem Header="_Help">
-        <MenuItem Header="_User Manual"/>
+        <MenuItem Header="_User Manual" Command="{Binding ShowManualCommand}" InputGesture="F1"/>
         <MenuItem Header="_Keyboard Shortcuts" Command="{Binding ShowShortcutsCommand}"/>
         <Separator/>
         <MenuItem Header="_About Symphonia Legato" Command="{Binding ShowAboutCommand}"/>
@@ -220,12 +260,10 @@ Version: 1.4.0
                       Classes="toolbar-btn" Content="&#x23F3;" Margin="0"
                       AutomationProperties.Name="Toggle git history panel"/>
         <ToggleButton IsChecked="{Binding ShowMetronome}"
-                      Command="{Binding ToggleMetronomeCommand}"
                       ToolTip.Tip="Toggle Metronome (Ctrl+Shift+M)"
                       Classes="toolbar-btn" Content="&#x1F941;" Margin="0"
                       AutomationProperties.Name="Toggle metronome"/>
         <ToggleButton IsChecked="{Binding ShowAIAssistant}"
-                      Command="{Binding ToggleAIAssistantCommand}"
                       ToolTip.Tip="Toggle AI Assistant (Ctrl+Shift+A)"
                       Classes="toolbar-btn" Content="&#x2728;" Margin="0"
                       AutomationProperties.Name="Toggle AI assistant"/>

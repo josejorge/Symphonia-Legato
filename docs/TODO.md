@@ -15,13 +15,12 @@ and move notable completions into `CHANGELOG.md`.
 - [x] **Duration toolbar doesn't reflect keyboard duration changes.** Fixed
       2026-09-15: added `EnumEqualsConverter`, bound each `RadioButton.IsChecked`
       to `SelectedDuration.Value`.
-- [ ] **No tuplets / ties in playback or entry UI** (model supports ties; entry +
-      MIDI handling are incomplete).
-- [ ] **Overlapping/chord NoteOff timing** in `ScoreToMidiConverter` assumes
-      sequential (monophonic) notes; a longer note whose Off would land after the
-      next note's On would emit a negative DeltaTime. Not yet reachable — entry
-      is monophonic per staff today — so left alone rather than half-fixed;
-      revisit together with true polyphonic/multi-voice entry per staff.
+- [ ] **No tuplets** in the model, entry or playback. (Ties: done 2026-12-28.)
+- [x] **Overlapping/chord NoteOff timing** — fixed 2026-12-28: events get absolute times and
+      are sorted before being written.
+- [ ] Build and run the Android app, fixed 2026-12-28 without the Android workload.
+- [ ] Mid-score tempo markings should change the playback speed.
+- [ ] `ClaudeAIEngine` names an older model; review it against the current API.
 - [x] **`run_*.txt` / `msbuild.binlog`** stale debug artifacts in repo root —
       deleted 2026-09-15, added to `.gitignore`.
 - [x] **`tests/SymphoniaLegato.PlaybackEngine.Tests` was an empty stub project**
@@ -45,7 +44,7 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] Drag a note vertically to change pitch; drag horizontally to move in time.
 - [ ] Cut / copy / paste of note ranges and measures.
 - [ ] Selection of multiple notes (marquee / shift-click) + bulk operations.
-- [ ] Tie / slur entry by keyboard; tuplet entry (3, 5, …).
+- [ ] Tuplet entry (3, 5, …). (Tie and slur entry: done 2026-12-28.)
 - [ ] Insert vs. overwrite entry modes; caret-based step entry indicator.
 - [x] Transpose whole score by semitones — fixed 2026-09-15: Score ▸ Transpose
       submenu (up/down a semitone or an octave), `TransposeScoreCommand`.
@@ -82,16 +81,10 @@ and move notable completions into `CHANGELOG.md`.
       silently dropped on import — see `docs/BUGS.md`). Also **found two
       bigger gaps than "add tests" implied**, scoped out of this pass as real
       feature work and documented with permanent characterization tests:
-  - [ ] **Data loss, higher priority**: exporting a grand staff (piano) only
-        keeps the first staff — the whole bass clef vanishes. Neither
-        exporter nor importer read/write MusicXML's per-note `<staff>`
-        marker. See `docs/BUGS.md`.
-  - [ ] **Missing markup, lower priority**: slurs, hairpins, dynamics,
-        lyrics, articulations, and ties aren't exported at all — only
-        pitch/rest, duration, dots, and chord notes are. See `docs/BUGS.md`.
+  - [x] Grand staff export and all markup — fixed 2026-12-28 (`FileFormatTests`).
 - [x] MIDI export menu item is stubbed (`MainWindow.OnExportAsync` "midi" case) —
       wired 2026-09-15 to write a `.mid` via `ScoreToMidiConverter`.
-- [ ] MXL (compressed MusicXML) import.
+- [x] MXL (compressed MusicXML) import — added 2026-12-28; tested with a generated file, not one from another program.
 
 ## UX / app
 - [x] Settings actually persist (theme, MIDI device, sync folder, recent files) —

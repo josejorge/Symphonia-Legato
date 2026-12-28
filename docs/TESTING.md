@@ -6,8 +6,9 @@
 |---|---|
 | `SymphoniaLegato.Core.Tests` | Domain models — Pitch, Duration, Note, Score |
 | `SymphoniaLegato.NotationEngine.Tests` | ScoreEditor, undo/redo, StaffPositionCalculator |
-| `SymphoniaLegato.PlaybackEngine.Tests` | ScoreToMidiConverter, playback state machine |
-| `SymphoniaLegato.Integration.Tests` | End-to-end: import → edit → export → reimport |
+| `SymphoniaLegato.PlaybackEngine.Tests` | ScoreToMidiConverter, MetronomeEngine, the real playback engine (muted) |
+| `SymphoniaLegato.Integration.Tests` | Layout, save/open round trips, import, export, analysis, git history |
+| `SymphoniaLegato.Desktop.Tests` | The real main window, driven by simulated clicks and keys |
 
 ## Running Tests
 
@@ -43,21 +44,18 @@ Example: `MidiNumber_ComputesCorrectly`, `Undo_RemovesAddedNote`
 
 ## Integration Tests
 
-Integration tests exercise full import→edit→export round-trips using real files in `tests/fixtures/`. They should run without UI and without a MIDI device (use the null playback engine).
+They build scores in code, need no UI, and write only to temporary folders.
 
 ## UI Tests
 
-UI tests use Avalonia's headless mode (Phase 2+). They render the score canvas to a bitmap and compare against golden images.
+`UiHarness` opens the real `MainWindow` on Avalonia's headless platform with real Skia
+rendering, and offers helpers phrased as user actions (`ClickStaff`, `Press`, `ByTip`). Only
+the MIDI engine and the settings folder are replaced. Set `SYMPHONIA_SHOTS` to a folder to save
+screenshots. A UI bug counts as fixed only once a test here reproduces it and then passes.
 
-## Performance Tests
+## Performance Targets
 
-Performance benchmarks (BenchmarkDotNet) live in `tools/Benchmarks/`. Run:
-
-```bash
-dotnet run --project tools/Benchmarks -c Release
-```
-
-Key benchmarks:
+There is no benchmark project yet; these are goals, not measurements:
 - `LayoutBenchmark.ComputeLayout` — target < 50ms for 100-measure score
 - `MusicXmlImportBenchmark` — target < 200ms for typical file
 - `MidiConvertBenchmark` — target < 10ms for 100-measure score

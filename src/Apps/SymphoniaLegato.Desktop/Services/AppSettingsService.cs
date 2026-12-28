@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 1.2.0
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -33,12 +33,19 @@ public sealed class AppSettingsService
 
     public AppSettings Current { get; }
 
+    /// <summary>Uses the per-user settings folder (%AppData%\SymphoniaLegato).</summary>
     public AppSettingsService(ILogger<AppSettingsService> logger)
+        : this(logger, Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "SymphoniaLegato"))
+    {
+    }
+
+    /// <summary>Uses an explicit folder — lets tests run without touching the real
+    /// user's settings.</summary>
+    public AppSettingsService(ILogger<AppSettingsService> logger, string dir)
     {
         _logger = logger;
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "SymphoniaLegato");
         Directory.CreateDirectory(dir);
         _path = Path.Combine(dir, "settings.json");
         Current = Load();

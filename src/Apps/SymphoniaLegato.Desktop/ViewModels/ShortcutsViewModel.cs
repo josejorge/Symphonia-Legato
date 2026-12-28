@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -28,7 +28,7 @@ public sealed partial class ShortcutsViewModel : ViewModelBase
         ]),
         new ShortcutGroup("Edit", [
             new("Ctrl+Z", "Undo"),
-            new("Ctrl+Y", "Redo"),
+            new("Ctrl+Y / Ctrl+Shift+Z", "Redo"),
             new("Ctrl+Shift+P", "Score Properties..."),
         ]),
         new ShortcutGroup("View", [
@@ -46,13 +46,25 @@ public sealed partial class ShortcutsViewModel : ViewModelBase
             new("1 – 6", "Set duration: whole, half, quarter, eighth, 16th, 32nd"),
             new("R", "Toggle rest"),
             new(".", "Toggle dot"),
+            new("N", "Switch between note entry and selection mode"),
+            new("S", "Slur: start at the selected note, then click its end (or select it and press S)"),
+            new("T", "Tie the selected note to the next one (again to remove)"),
             new("Delete / Backspace", "Delete the selected note"),
+        ]),
+        new ShortcutGroup("Navigation and pitch", [
+            new("← / →", "Previous / next note, across bar lines"),
+            new("Ctrl+← / Ctrl+→", "Previous / next measure"),
+            new("Alt+↑ / Alt+↓", "Staff above / below"),
+            new("Home / End", "First / last note of the staff"),
+            new("↑ / ↓", "Move the selected note one step"),
+            new("Ctrl+↑ / Ctrl+↓", "Move the selected note one octave"),
         ]),
         new ShortcutGroup("Playback", [
             new("Space", "Play / Pause"),
-            new("Escape", "Stop"),
+            new("Escape", "Cancel a slur in progress, otherwise stop"),
             new("L", "Toggle loop"),
         ]),
+        new ShortcutGroup("Help", [new("F1", "User manual")]),
     ];
 
     [RelayCommand]

@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 2.0.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -25,13 +25,17 @@ public sealed class NoteClickedEventArgs(Guid noteId, int measureNumber, Guid st
 
 public sealed class StaffPositionClickedEventArgs(
     Guid staffId, int measureNumber, int staffPosition,
-    Clef clef, KeySignature keySignature) : EventArgs
+    Clef clef, KeySignature keySignature, int insertIndex = int.MaxValue, Guid? chordNoteId = null) : EventArgs
 {
     public Guid StaffId { get; } = staffId;
     public int MeasureNumber { get; } = measureNumber;
     public int StaffPosition { get; } = staffPosition;
     public Clef Clef { get; } = clef;
     public KeySignature KeySignature { get; } = keySignature;
+    /// <summary>How many existing notes lie left of the click — where a new note belongs.</summary>
+    public int InsertIndex { get; } = insertIndex;
+    /// <summary>Set when the click is straight above or below a note: add to its chord.</summary>
+    public Guid? ChordNoteId { get; } = chordNoteId;
 }
 
 /// <summary>
@@ -55,6 +59,15 @@ public sealed class ScoreCanvas : Control
     public static readonly StyledProperty<double> PlaybackTickProperty =
         AvaloniaProperty.Register<ScoreCanvas, double>(nameof(PlaybackTick), -1.0);
 
+    /// <summary>Shows a ghost note under the mouse, i.e. where a click would place one.</summary>
+    public static readonly StyledProperty<bool> IsEntryModeProperty =
+        AvaloniaProperty.Register<ScoreCanvas, bool>(nameof(IsEntryMode));
+    /// <summary>Draws the drop shadow and border around each sheet (off when exporting).</summary>
+    public static readonly StyledProperty<bool> ShowPageChromeProperty =
+        AvaloniaProperty.Register<ScoreCanvas, bool>(nameof(ShowPageChrome), true);
+
+    public bool IsEntryMode { get => GetValue(IsEntryModeProperty); set => SetValue(IsEntryModeProperty, value); }
+    public bool ShowPageChrome { get => GetValue(ShowPageChromeProperty); set => SetValue(ShowPageChromeProperty, value); }
     public LayoutResult? LayoutResult { get => GetValue(LayoutResultProperty); set => SetValue(LayoutResultProperty, value); }
     public double Zoom { get => GetValue(ZoomProperty); set => SetValue(ZoomProperty, value); }
     public Guid? SelectedNoteId { get => GetValue(SelectedNoteIdProperty); set => SetValue(SelectedNoteIdProperty, value); }
@@ -106,6 +119,9 @@ public sealed class ScoreCanvas : Control
     private static readonly IBrush CursorBandBrush  = new SolidColorBrush(Color.FromArgb(36, 0, 122, 204));
     private static readonly IBrush PlayingNoteBrush = new SolidColorBrush(Color.FromRgb(0, 122, 204));
 
+    private static readonly IBrush SelectionHalo    = new SolidColorBrush(Color.FromArgb(70, 30, 110, 215));
+    private static readonly IBrush GhostBrush       = new SolidColorBrush(Color.FromArgb(110, 0, 122, 204));
+
     private static readonly Typeface MusicTypeface  = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
     private static readonly Typeface BoldTypeface   = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
     private static readonly Typeface ItalicTypeface = new(FontFamily.Default, FontStyle.Italic, FontWeight.Normal);
@@ -122,8 +138,12 @@ public sealed class ScoreCanvas : Control
         ZoomProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => { s.InvalidateMeasure(); s.InvalidateVisual(); });
         SelectedNoteIdProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         ShowHandColoringProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
-        PlaybackTickProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
+        PlaybackTickProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.OnPlaybackTickChanged());
+        IsEntryModeProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
+        Focusable = true; // clicking the sheet takes focus back from toolbar buttons
         this.AddHandler(PointerPressedEvent, OnPointerPressed);
+        this.AddHandler(PointerMovedEvent, OnPointerMoved);
+        this.AddHandler(PointerExitedEvent, (_, _) => { _hover = null; InvalidateVisual(); });
     }
 
     // ── Size ─────────────────────────────────────────────────────────
@@ -143,93 +163,155 @@ public sealed class ScoreCanvas : Control
     {
         var layout = LayoutResult;
         if (layout is null) return;
+        // Pages are laid out in their own coordinates; stack them down the canvas.
+        double offset = 0;
         foreach (var page in layout.Pages)
-            DrawPage(ctx, page);
+        {
+            using (ctx.PushTransform(Matrix.CreateTranslation(0, offset)))
+                DrawPage(ctx, page);
+            offset += page.HeightPx;
+        }
 
-        DrawPlaybackCursor(ctx, layout);
+        DrawPlaybackCursor(ctx);
+        DrawGhostNote(ctx);
     }
 
     // ── Playback cursor ──────────────────────────────────────────────
 
-    /// <summary>
-    /// Draws the moving playback indicator: a translucent band over the active
-    /// measure, a vertical cursor line at the current time, and a highlight on
-    /// the note(s) currently sounding. Position is derived from <see cref="PlaybackTick"/>
-    /// (absolute domain ticks) walked measure-by-measure using each measure's
-    /// time-signature capacity — matching how the MIDI converter advances time.
-    /// </summary>
-    private void DrawPlaybackCursor(DrawingContext ctx, LayoutResult layout)
+    /// <summary>Where the playback cursor is: its system, measure column and page offset.</summary>
+    private readonly record struct CursorSpot(RenderedSystem System, int MeasureIndex, double PageY, double Tick);
+
+    /// <summary>Walks the measures, using each one's meter, to find the current tick —
+    /// the same way the MIDI converter advances time.</summary>
+    private CursorSpot? FindCursor()
     {
-        if (PlaybackTick < 0) return;
-
-        double absTick = 0;
+        if (PlaybackTick < 0 || LayoutResult is not { } layout) return null;
+        double start = 0, pageY = 0;
         foreach (var page in layout.Pages)
-        foreach (var system in page.Systems)
         {
-            if (system.Staves.Count == 0) continue;
-            var refStaff = system.Staves[0];
-            double sp = refStaff.Height / 4.0;
-            double topY = system.Staves[0].Y - sp * 1.5;
-            double botY = system.Staves[^1].Y + system.Staves[^1].Height + sp * 1.5;
-
-            for (int i = 0; i < refStaff.Measures.Count; i++)
+            foreach (var system in page.Systems.Where(s => s.Staves.Count > 0))
             {
-                var m = refStaff.Measures[i];
-                int cap = Math.Max(1, m.TimeSignature.TicksPerMeasure);
-                if (PlaybackTick >= absTick && PlaybackTick < absTick + cap)
+                var measures = system.Staves[0].Measures;
+                for (int i = 0; i < measures.Count; i++)
                 {
-                    double frac = (PlaybackTick - absTick) / cap;
-                    double cx = m.NotesStartX + frac * (m.NotesEndX - m.NotesStartX);
-
-                    ctx.FillRectangle(CursorBandBrush, new Rect(m.X, topY, m.Width, botY - topY));
-                    ctx.DrawLine(CursorPen, new Point(cx, topY), new Point(cx, botY));
-
-                    // Highlight the note(s) sounding right now, across all staves.
-                    int tickInMeasure = (int)(PlaybackTick - absTick);
-                    foreach (var st in system.Staves)
-                    {
-                        if (i >= st.Measures.Count) continue;
-                        double ssp = st.Height / 4.0;
-                        foreach (var el in st.Measures[i].Elements)
-                        {
-                            if (el.IsRest) continue;
-                            if (tickInMeasure >= el.TickOffset &&
-                                tickInMeasure <  el.TickOffset + el.DurationTicks)
-                            {
-                                ctx.DrawEllipse(PlayingNoteBrush, null,
-                                    new Point(el.X, el.Y), ssp * 0.58, ssp * 0.42);
-                            }
-                        }
-                    }
-
-                    PlaybackCursorMoved?.Invoke(this, (topY + botY) / 2);
-                    return;
+                    int length = Math.Max(1, measures[i].TimeSignature.TicksPerMeasure);
+                    if (PlaybackTick < start + length)
+                        return new CursorSpot(system, i, pageY, PlaybackTick - start);
+                    start += length;
                 }
-                absTick += cap;
             }
+            pageY += page.HeightPx;
         }
+        return null;
+    }
+
+    /// <summary>Repaints and reports the new position. Done here rather than while painting:
+    /// scrolling from inside Render is illegal in Avalonia and crashed the app.</summary>
+    private void OnPlaybackTickChanged()
+    {
+        InvalidateVisual();
+        if (FindCursor() is { } spot)
+            PlaybackCursorMoved?.Invoke(this, spot.PageY + spot.System.Y + spot.System.Height / 2);
+    }
+
+    /// <summary>Draws a band over the active measure, a line at the current time, and a
+    /// highlight on every note that is sounding.</summary>
+    private void DrawPlaybackCursor(DrawingContext ctx)
+    {
+        if (FindCursor() is not { } spot) return;
+        using var _ = ctx.PushTransform(Matrix.CreateTranslation(0, spot.PageY));
+
+        var staves = spot.System.Staves;
+        var measure = staves[0].Measures[spot.MeasureIndex];
+        double sp = staves[0].Height / 4.0;
+        double top = staves[0].Y - sp * 1.5;
+        double bottom = staves[^1].Y + staves[^1].Height + sp * 1.5;
+        double x = measure.XAtTick(spot.Tick);
+
+        ctx.FillRectangle(CursorBandBrush, new Rect(measure.X, top, measure.Width, bottom - top));
+        ctx.DrawLine(CursorPen, new Point(x, top), new Point(x, bottom));
+
+        foreach (var staff in staves.Where(s => spot.MeasureIndex < s.Measures.Count))
+        foreach (var el in staff.Measures[spot.MeasureIndex].Elements)
+        {
+            if (el.IsRest || spot.Tick < el.TickOffset || spot.Tick >= el.TickOffset + el.DurationTicks) continue;
+            ctx.DrawEllipse(PlayingNoteBrush, null, new Point(el.X, el.Y), HeadRx(sp), HeadRy(sp));
+            for (int i = 0; i < el.ChordPositions.Count; i++)
+                ctx.DrawEllipse(PlayingNoteBrush, null,
+                    new Point(el.ChordX[i], staff.Y + NoteYFromPos(el.ChordPositions[i].StaffPosition, sp)), HeadRx(sp), HeadRy(sp));
+        }
+    }
+
+    // ── Entry preview ────────────────────────────────────────────────
+
+    private Hit? _hover;
+
+    /// <summary>Previews the note a click would place, including its ledger lines.</summary>
+    private void DrawGhostNote(DrawingContext ctx)
+    {
+        if (!IsEntryMode || _hover is not { Element: null } hit) return;
+        double sp = hit.Staff.Height / 4.0;
+        double y = hit.PageY + hit.Staff.Y + NoteYFromPos(hit.StaffPosition, sp);
+        foreach (int p in RenderedNoteElement.LedgerPositions(hit.StaffPosition))
+        {
+            double ly = hit.PageY + hit.Staff.Y + NoteYFromPos(p, sp);
+            ctx.DrawLine(LedgerPen, new Point(hit.X - sp, ly), new Point(hit.X + sp, ly));
+        }
+        ctx.DrawEllipse(GhostBrush, null, new Point(hit.X, y), HeadRx(sp), HeadRy(sp));
     }
 
     private void DrawPage(DrawingContext ctx, RenderedPage page)
     {
-        const double pad = 12;
+        // Drop shadow, then the white paper with a crisp border, so the sheet
+        // reads as a physical page sitting on the (dark) editor workspace.
+        double pad = ShowPageChrome ? 12 : 0;
         var pageRect = new Rect(pad, pad,
             Math.Max(0, page.WidthPx - pad * 2),
             Math.Max(0, page.HeightPx - pad * 2));
-
-        // Drop shadow, then the white paper with a crisp border, so the sheet
-        // reads as a physical page sitting on the (dark) editor workspace.
-        ctx.FillRectangle(PageShadowBrush,
-            new Rect(pageRect.X + 4, pageRect.Y + 4, pageRect.Width, pageRect.Height));
+        if (ShowPageChrome)
+            ctx.FillRectangle(PageShadowBrush,
+                new Rect(pageRect.X + 4, pageRect.Y + 4, pageRect.Width, pageRect.Height));
         ctx.FillRectangle(PageBrush, pageRect);
-        ctx.DrawRectangle(null, PageBorderPen, pageRect);
+        if (ShowPageChrome) ctx.DrawRectangle(null, PageBorderPen, pageRect);
 
+        DrawTitleBlock(ctx, page);
         foreach (var system in page.Systems)
             DrawSystem(ctx, system);
     }
 
+    private static void DrawTitleBlock(DrawingContext ctx, RenderedPage page)
+    {
+        double sp = page.StaffSpace;
+        if (sp <= 0) return;
+        void Line(string text, Typeface face, double size, double y, bool right)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            var ft = Text(text, face, size * sp, InkBrush);
+            double margin = page.Systems.Count > 0 ? page.Systems[0].X : 0;
+            ctx.DrawText(ft, new Point(right ? page.WidthPx - margin - ft.Width : (page.WidthPx - ft.Width) / 2, page.TitleY + y * sp));
+        }
+        Line(page.Title, BoldTypeface, 2.4, 0, right: false);
+        Line(page.Subtitle, MusicTypeface, 1.4, 3.1, right: false);
+        Line(page.Composer, ItalicTypeface, 1.3, 4.0, right: true);
+    }
+
+    private static FormattedText Text(string text, Typeface face, double size, IBrush brush) =>
+        new(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush);
+
     private void DrawSystem(DrawingContext ctx, RenderedSystem system)
     {
+        // A line down the left edge ties the staves (e.g. both piano hands) together.
+        if (system.Staves.Count > 1)
+            ctx.DrawLine(BarlinePen, new Point(system.X, system.Staves[0].Y),
+                new Point(system.X, system.Staves[^1].Y + system.Staves[^1].Height));
+        // Number each measure once, above the top staff.
+        if (system.Staves.Count > 0)
+            foreach (var m in system.Staves[0].Measures)
+            {
+                double sp = system.Staves[0].Height / 4.0;
+                ctx.DrawText(Text(m.MeasureNumber.ToString(), MusicTypeface, sp, MeasureNumBrush),
+                    new Point(m.X + 2, system.Staves[0].Y - sp * 1.9));
+            }
         foreach (var staff in system.Staves)
             DrawStaff(ctx, staff);
     }
@@ -263,32 +345,14 @@ public sealed class ScoreCanvas : Control
         double y = staff.Y;
         double h = staff.Height;
 
-        // Header decorations
-        if (m.ShowClef)
-            DrawClef(ctx, m.ClefType, x + 2, y, sp);
-
-        if (m.ShowKeySignature && m.KeySignature.Fifths != 0)
-        {
-            double ksX = x + (m.ShowClef ? 26 * sp / 10.0 : 4);
-            DrawKeySignature(ctx, m.KeySignature, m.ClefType, ksX, y, sp);
-        }
-
-        if (m.ShowTimeSignature)
-        {
-            double ksW = m.ShowKeySignature ? Math.Abs(m.KeySignature.Fifths) * 8 * sp / 10.0 : 0;
-            double tsX = x + (m.ShowClef ? 26 * sp / 10.0 : 4) + ksW + 2;
-            DrawTimeSignature(ctx, m.TimeSignature, tsX, y, sp);
-        }
+        // Header decorations (the layout engine decides where and whether)
+        if (m.ShowClef)          DrawClef(ctx, m.ClefType, m.ClefX, y, sp);
+        if (m.ShowKeySignature)  DrawKeySignature(ctx, m, y, sp);
+        if (m.ShowTimeSignature) DrawTimeSignature(ctx, m.TimeSignature, m.TimeSignatureX, y, sp);
 
         // Tempo
         foreach (var tempo in m.TempoMarkings)
             DrawTempo(ctx, tempo, sp);
-
-        // Measure number
-        var ft = new FormattedText(m.MeasureNumber.ToString(),
-            System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, MusicTypeface, sp * 1.0, MeasureNumBrush);
-        ctx.DrawText(ft, new Point(x + 2, y - sp * 1.4));
 
         // Barlines
         DrawBarline(ctx, m.StartBarline, x, y, h, sp, isStart: true);
@@ -345,43 +409,44 @@ public sealed class ScoreCanvas : Control
 
     // ── Key Signature ─────────────────────────────────────────────────
 
-    private static readonly int[] SharpPositionsTreble = { 8, 5, 9, 6, 3, 7, 4 }; // staff positions
-    private static readonly int[] FlatPositionsTreble  = { 4, 7, 3, 6, 2, 5, 1 };
-    private static readonly int[] SharpPositionsBass   = { 6, 3, 7, 4, 1, 5, 2 };
-    private static readonly int[] FlatPositionsBass    = { 2, 5, 1, 4, 0, 3, -1 };
+    // Staff positions of F C G D A E B sharps and B E A D G C F flats in treble clef.
+    private static readonly int[] SharpPositions = { 9, 6, 10, 7, 4, 8, 5 };
+    private static readonly int[] FlatPositions  = { 5, 8, 4, 7, 3, 6, 2 };
 
-    private static void DrawKeySignature(DrawingContext ctx, KeySignature ks, ClefType clef, double x, double y, double sp)
+    private static void DrawKeySignature(DrawingContext ctx, RenderedMeasure m, double y, double sp)
     {
-        string symbol = ks.Fifths > 0 ? "♯" : "♭";
-        int[] positions = (ks.Fifths > 0)
-            ? (clef == ClefType.Bass ? SharpPositionsBass : SharpPositionsTreble)
-            : (clef == ClefType.Bass ? FlatPositionsBass  : FlatPositionsTreble);
+        // A change to C major shows the old key's accidentals as naturals.
+        int fifths = m.KeySignature.Fifths != 0 ? m.KeySignature.Fifths : m.CancelledFifths;
+        string symbol = m.KeySignature.Fifths == 0 ? "♮" : fifths > 0 ? "♯" : "♭";
+        var positions = fifths > 0 ? SharpPositions : FlatPositions;
+        // The same pattern sits lower or higher in the other clefs.
+        int shift = m.ClefType switch { ClefType.Bass => -2, ClefType.Alto => -1, ClefType.Tenor => 1, _ => 0 };
 
-        int count = Math.Abs(ks.Fifths);
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < Math.Min(7, Math.Abs(fifths)); i++)
         {
-            int pos = i < positions.Length ? positions[i] : 5;
-            double ny = y + NoteYFromPos(pos, sp);
-            var ft = new FormattedText(symbol,
-                System.Globalization.CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, MusicTypeface, sp * 1.3, AccBrush);
-            ctx.DrawText(ft, new Point(x + i * 8 * sp / 10.0, ny - sp * 0.7));
+            var ft = Text(symbol, MusicTypeface, sp * 2.0, AccBrush);
+            double ny = y + NoteYFromPos(positions[i] + shift, sp);
+            ctx.DrawText(ft, new Point(m.KeySignatureX + i * sp, ny - ft.Height * AccidentalCentre(symbol)));
         }
     }
+
+    /// <summary>Fraction of the text box height at which an accidental's centre sits.</summary>
+    private static double AccidentalCentre(string symbol) => symbol == "♭" ? 0.64 : 0.55;
 
     // ── Time Signature ────────────────────────────────────────────────
 
     private static void DrawTimeSignature(DrawingContext ctx, TimeSignature ts, double x, double y, double sp)
     {
-        double fontSize = sp * 1.9;
+        double fontSize = sp * 2.2;
         var ftNum = new FormattedText(ts.Numerator.ToString(),
             System.Globalization.CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, BoldTypeface, fontSize, NoteBrush);
         var ftDen = new FormattedText(ts.Denominator.ToString(),
             System.Globalization.CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, BoldTypeface, fontSize, NoteBrush);
-        ctx.DrawText(ftNum, new Point(x, y));
-        ctx.DrawText(ftDen, new Point(x, y + sp * 2));
+        // Numerator fills the top two spaces, denominator the bottom two.
+        ctx.DrawText(ftNum, new Point(x, y + sp - ftNum.Height / 2));
+        ctx.DrawText(ftDen, new Point(x, y + sp * 3 - ftDen.Height / 2));
     }
 
     // ── Barlines ─────────────────────────────────────────────────────
@@ -434,61 +499,56 @@ public sealed class ScoreCanvas : Control
             return;
         }
 
-        double rx = sp * 0.55;
-        double ry = sp * 0.40;
+        double rx = HeadRx(sp);
+        double ry = HeadRy(sp);
         double cx = elem.X;
         double cy = elem.Y;
 
         // Ledger lines
-        if (elem.NeedsLedgerLines)
+        void Ledgers(double x, int position)
         {
-            double lw = rx + sp * 0.4;
-            for (int i = 0; i < elem.LedgerLineCount; i++)
+            foreach (int p in RenderedNoteElement.LedgerPositions(position))
             {
-                double lyd = elem.LedgerLinesAbove
-                    ? cy - i * (sp / 2.0)
-                    : cy + i * (sp / 2.0);
-                ctx.DrawLine(LedgerPen,
-                    new Point(cx - lw, lyd),
-                    new Point(cx + lw, lyd));
+                double ly = staffTop + NoteYFromPos(p, sp);
+                ctx.DrawLine(LedgerPen, new Point(x - rx - sp * 0.4, ly), new Point(x + rx + sp * 0.4, ly));
             }
         }
+        Ledgers(cx, elem.StaffPosition);
 
         // Accidental
         if (elem.ShowAccidental)
             DrawAccidental(ctx, elem.Accidental, cx - rx - 2, cy, sp);
 
-        // Notehead fill
-        bool isFilled = elem.NoteValue is not (NoteValue.Whole or NoteValue.Half or NoteValue.Breve);
+        // Noteheads — chord tones look exactly like the main note
+        bool isFilled = elem.NoteValue < NoteValue.Half;
         bool isSelected = elem.NoteId == SelectedNoteId;
-
-        IBrush fill = isSelected ? SelectBrush
+        IBrush ink = isSelected ? SelectBrush
             : ShowHandColoring && elem.Hand != Hand.Unassigned
                 ? (elem.Hand == Hand.Right ? RightHandBrush : LeftHandBrush)
-                : (isFilled ? NoteBrush : Brushes.Transparent);
+                : NoteBrush;
 
-        ctx.DrawEllipse(fill, NoteOutline, new Point(cx, cy), rx, ry);
-
-        // Open notehead inner hole (for half note — a slightly rotated oval)
-        if (elem.NoteValue == NoteValue.Half && !isSelected)
+        void Head(double x, double headY)
         {
-            ctx.DrawEllipse(PageBrush, null, new Point(cx, cy), rx * 0.55, ry * 0.42);
+            ctx.DrawEllipse(ink, null, new Point(x, headY), rx, ry);
+            // Whole and half notes are open: cut a hole so the paper shows through.
+            if (!isFilled) ctx.DrawEllipse(PageBrush, null, new Point(x, headY), rx * 0.62, ry * 0.62);
         }
+        Head(cx, cy);
 
         // Augmentation dots
         for (int d = 0; d < elem.Dots; d++)
         {
             double dotX = cx + rx + sp * 0.35 + d * sp * 0.4;
-            double dotY = elem.StaffPosition % 2 == 0 ? cy - sp * 0.25 : cy;
+            double dotY = elem.StaffPosition % 2 == 0 ? cy : cy - sp * 0.5; // never on a line
             ctx.DrawEllipse(NoteBrush, null, new Point(dotX, dotY), sp * 0.13, sp * 0.13);
         }
 
         // Stem
         if (elem.Stem is StemDirection.Up or StemDirection.Down)
         {
-            double stemX = elem.Stem == StemDirection.Up ? cx + rx : cx - rx;
+            double stemX = elem.StemX;
             ctx.DrawLine(StemPen,
-                new Point(stemX, cy),
+                new Point(stemX, elem.StemStartY),
                 new Point(stemX, elem.StemEndY));
 
             // Flag (for unbeamed 8th/16th/32nd)
@@ -518,33 +578,37 @@ public sealed class ScoreCanvas : Control
         }
 
         // Chord notes
-        foreach (var (chordPos, showAcc, acc) in elem.ChordPositions)
+        for (int i = 0; i < elem.ChordPositions.Count; i++)
         {
+            var (chordPos, showAcc, acc) = elem.ChordPositions[i];
             double ccy = staffTop + NoteYFromPos(chordPos, sp);
-            if (showAcc) DrawAccidental(ctx, acc, cx - rx - 2, ccy, sp);
-            ctx.DrawEllipse(fill, NoteOutline, new Point(cx, ccy), rx, ry);
+            Ledgers(elem.ChordX[i], chordPos);
+            if (showAcc) DrawAccidental(ctx, acc, Math.Min(cx, elem.ChordX[i]) - rx - 2, ccy, sp);
+            Head(elem.ChordX[i], ccy);
         }
     }
 
     // ── Rest ─────────────────────────────────────────────────────────
 
-    private static void DrawRest(DrawingContext ctx, RenderedNoteElement elem,
+    private void DrawRest(DrawingContext ctx, RenderedNoteElement elem,
         double staffTop, double sp)
     {
         double cx = elem.X;
         double midY = staffTop + sp * 2; // middle of staff
+        if (elem.NoteId == SelectedNoteId) // rests can be selected and deleted too
+            ctx.DrawRectangle(SelectionHalo, null, new Rect(cx - sp, midY - sp * 1.8, sp * 2, sp * 3.6), sp * 0.3, sp * 0.3);
 
         switch (elem.NoteValue)
         {
             case NoteValue.Whole:
                 // Whole rest: filled rectangle hanging from 4th line
                 ctx.FillRectangle(RestBrush,
-                    new Rect(cx - sp * 0.6, midY - sp * 0.5, sp * 1.2, sp * 0.5));
+                    new Rect(cx - sp * 0.6, midY - sp, sp * 1.2, sp * 0.5));
                 break;
             case NoteValue.Half:
                 // Half rest: filled rectangle sitting on 3rd line
                 ctx.FillRectangle(RestBrush,
-                    new Rect(cx - sp * 0.6, midY, sp * 1.2, sp * 0.5));
+                    new Rect(cx - sp * 0.6, midY - sp * 0.5, sp * 1.2, sp * 0.5));
                 break;
             case NoteValue.Quarter:
                 // Quarter rest: draw approximate symbol
@@ -633,10 +697,8 @@ public sealed class ScoreCanvas : Control
             _                      => ""
         };
         if (sym.Length == 0) return;
-        var ft = new FormattedText(sym,
-            System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, MusicTypeface, sp * 1.4, AccBrush);
-        ctx.DrawText(ft, new Point(x - ft.Width, cy - ft.Height * 0.5));
+        var ft = Text(sym, MusicTypeface, sp * 2.0, AccBrush);
+        ctx.DrawText(ft, new Point(x - ft.Width, cy - ft.Height * AccidentalCentre(sym)));
     }
 
     // ── Articulation ─────────────────────────────────────────────────
@@ -716,16 +778,15 @@ public sealed class ScoreCanvas : Control
 
     private static void DrawBeam(DrawingContext ctx, RenderedBeam beam, double sp)
     {
-        double thickness = sp * 0.35;
-        double yOffset = beam.BeamLevel * (thickness + sp * 0.15);
-
+        double half = beam.Thickness / 2;
         var geo = new StreamGeometry();
         using (var gc = geo.Open())
         {
-            gc.BeginFigure(new Point(beam.StartX, beam.StartY + yOffset), true);
-            gc.LineTo(new Point(beam.EndX, beam.EndY + yOffset));
-            gc.LineTo(new Point(beam.EndX, beam.EndY + yOffset + thickness));
-            gc.LineTo(new Point(beam.StartX, beam.StartY + yOffset + thickness));
+            gc.BeginFigure(new Point(beam.StartX, beam.StartY - half), true);
+            gc.LineTo(new Point(beam.EndX, beam.EndY - half));
+            gc.LineTo(new Point(beam.EndX, beam.EndY + half));
+            gc.LineTo(new Point(beam.StartX, beam.StartY + half));
+            gc.EndFigure(true);
         }
         ctx.DrawGeometry(NoteBrush, null, geo);
     }
@@ -786,56 +847,123 @@ public sealed class ScoreCanvas : Control
 
     // ── Input ─────────────────────────────────────────────────────────
 
-    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        var pos = e.GetPosition(this);
-        var layout = LayoutResult;
-        if (layout is null) return;
+    /// <summary>What lies under a point of the sheet. <c>Element</c> is set only when the
+    /// point is on an existing notehead or rest.</summary>
+    private sealed record Hit(RenderedStaff Staff, RenderedMeasure Measure, int StaffPosition, double X,
+        double PageY, int InsertIndex, RenderedNoteElement? Element, Guid? ChordNoteId);
 
-        foreach (var page in layout.Pages)
-        foreach (var system in page.Systems)
-        foreach (var staff in system.Staves)
+    // Reach of a staff above and below its lines: enough for four ledger lines.
+    private const double StaffReach = 5.5;
+
+    private Hit? HitTestScore(Point pos)
+    {
+        double pageY = 0;
+        foreach (var page in LayoutResult?.Pages ?? [])
+        {
+            if (pos.Y < pageY + page.HeightPx) return HitTestPage(page, new Point(pos.X, pos.Y - pageY), pageY);
+            pageY += page.HeightPx;
+        }
+        return null;
+    }
+
+    private static Hit? HitTestPage(RenderedPage page, Point pos, double pageY)
+    {
+        // Existing notes win, even where the reach of two staves overlaps.
+        var staves = page.Systems.SelectMany(s => s.Staves).Where(s => s.Measures.Count > 0).ToList();
+        foreach (var staff in staves)
         {
             double sp = staff.Height / 4.0;
-            double hitR = sp * 0.7;
-
             foreach (var measure in staff.Measures)
-            {
-                // Note hit test
-                foreach (var elem in measure.Elements)
-                {
-                    if (Math.Abs(pos.X - elem.X) < hitR && Math.Abs(pos.Y - elem.Y) < hitR * 0.7)
-                    {
-                        NoteClicked?.Invoke(this, new NoteClickedEventArgs(
-                            elem.NoteId, measure.MeasureNumber, staff.StaffId));
-                        SetValue(SelectedNoteIdProperty, elem.NoteId);
-                        return;
-                    }
-                }
-
-                // Staff click → note entry (use actual clef/key from this measure)
-                if (pos.X >= measure.X && pos.X < measure.X + measure.Width
-                    && pos.Y >= staff.Y && pos.Y <= staff.Y + staff.Height)
-                {
-                    int staffPos = YToStaffPosition(pos.Y, staff.Y, sp);
-                    Clef clef = measure.ClefType switch
-                    {
-                        ClefType.Bass  => Clef.Bass,
-                        ClefType.Alto  => Clef.Alto,
-                        ClefType.Tenor => Clef.Tenor,
-                        _              => Clef.Treble
-                    };
-                    StaffPositionClicked?.Invoke(this, new StaffPositionClickedEventArgs(
-                        staff.StaffId, measure.MeasureNumber, staffPos,
-                        clef, measure.KeySignature));
-                    return;
-                }
-            }
+            foreach (var el in measure.Elements)
+                if (IsOnElement(el, staff, pos, sp))
+                    return new Hit(staff, measure, el.StaffPosition, el.X, pageY, 0, el, null);
         }
+
+        // Otherwise the nearest staff line-up claims the click.
+        double Distance(RenderedStaff s) => Math.Max(0, Math.Max(s.Y - pos.Y, pos.Y - s.Y - s.Height));
+        var nearest = staves.Where(s => pos.X >= s.Measures[0].X && pos.X < s.Measures[^1].X + s.Measures[^1].Width)
+            .MinBy(Distance);
+        if (nearest is null || Distance(nearest) > StaffReach * nearest.Height / 4.0) return null;
+
+        double space = nearest.Height / 4.0;
+        var hit = nearest.Measures.Last(m => pos.X >= m.X);
+        int position = YToStaffPosition(pos.Y, nearest.Y, space);
+        // Straight above or below a note means "same beat": build a chord.
+        var column = hit.Elements.FirstOrDefault(e => !e.IsRest && Math.Abs(e.X - pos.X) < space * 0.75);
+        int index = hit.Elements.Count(e => e.X < pos.X);
+        double x = column?.X ?? Math.Max(pos.X, hit.NotesStartX + space);
+        return new Hit(nearest, hit, position, x, pageY, index, null, column?.NoteId);
+    }
+
+    private static bool IsOnElement(RenderedNoteElement el, RenderedStaff staff, Point pos, double sp)
+    {
+        if (el.IsRest) // drawn in the middle of the staff, taller than a notehead
+            return Math.Abs(pos.X - el.X) < sp && Math.Abs(pos.Y - (staff.Y + staff.Height / 2)) < sp * 1.5;
+
+        // Half a step vertically, so neighbouring lines and spaces stay clickable.
+        bool On(double x, double y) => Math.Abs(pos.X - x) < sp * 0.75 && Math.Abs(pos.Y - y) < sp * 0.25;
+        if (On(el.X, el.Y)) return true;
+        for (int i = 0; i < el.ChordPositions.Count; i++)
+            if (On(el.ChordX[i], staff.Y + NoteYFromPos(el.ChordPositions[i].StaffPosition, sp))) return true;
+        return false;
+    }
+
+    private void OnPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!IsEntryMode && _hover is null) return;
+        _hover = IsEntryMode ? HitTestScore(e.GetPosition(this)) : null;
+        InvalidateVisual();
+    }
+
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        Focus();
+        if (HitTestScore(e.GetPosition(this)) is not { } hit) return;
+        e.Handled = true;
+
+        // Selection itself belongs to the view model (SelectedNoteId is bound to it).
+        if (hit.Element is { } element)
+        {
+            NoteClicked?.Invoke(this, new NoteClickedEventArgs(element.NoteId, hit.Measure.MeasureNumber, hit.Staff.StaffId));
+            return;
+        }
+
+        Clef clef = hit.Measure.ClefType switch
+        {
+            ClefType.Bass  => Clef.Bass,
+            ClefType.Alto  => Clef.Alto,
+            ClefType.Tenor => Clef.Tenor,
+            _              => Clef.Treble
+        };
+        StaffPositionClicked?.Invoke(this, new StaffPositionClickedEventArgs(
+            hit.Staff.StaffId, hit.Measure.MeasureNumber, hit.StaffPosition,
+            clef, hit.Measure.KeySignature, hit.InsertIndex, hit.ChordNoteId));
+    }
+
+    /// <summary>Canvas rectangle around a note's staff column, for scrolling it into view.</summary>
+    public Rect? GetNoteBounds(Guid noteId)
+    {
+        double pageY = 0;
+        foreach (var page in LayoutResult?.Pages ?? [])
+        {
+            foreach (var staff in page.Systems.SelectMany(s => s.Staves))
+            foreach (var el in staff.Measures.SelectMany(m => m.Elements))
+                if (el.NoteId == noteId)
+                {
+                    double sp = staff.Height / 4.0;
+                    return new Rect(el.X - sp * 3, pageY + Math.Min(staff.Y, el.Y) - sp * 4,
+                        sp * 6, staff.Height + Math.Abs(el.Y - staff.Y) + sp * 8);
+                }
+            pageY += page.HeightPx;
+        }
+        return null;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────
 
+    private static double HeadRx(double sp) => sp * 0.62;
+    private static double HeadRy(double sp) => sp * 0.46;
     private static double NoteYFromPos(int pos, double sp) => (9 - pos) * (sp / 2.0);
     private static int YToStaffPosition(double y, double staffTop, double sp) =>
         9 - (int)Math.Round((y - staffTop) / (sp / 2.0));

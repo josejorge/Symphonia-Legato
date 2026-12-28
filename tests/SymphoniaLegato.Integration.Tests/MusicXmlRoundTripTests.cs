@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 2.0.0
 
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,7 +27,7 @@ public sealed class MusicXmlRoundTripTests
         return await _importer.ImportFromStreamAsync(stream);
     }
 
-    // ── What round-trips correctly today ────────────────────────────────
+    // Multi-staff and markup coverage lives in FileFormatTests.───────────────────────────────
 
     [Fact]
     public async Task RoundTrip_PreservesTitleAndComposer()
@@ -111,63 +111,5 @@ public sealed class MusicXmlRoundTripTests
             new Pitch(NoteName.E, Accidental.Natural, 4),
             new Pitch(NoteName.G, Accidental.Natural, 4)
         ]);
-    }
-
-    // ── Known gaps (characterization tests — see docs/BUGS.md / docs/TODO.md) ──
-
-    [Fact]
-    public async Task KnownGap_ExportingAGrandStaff_SilentlyDropsTheSecondStaff()
-    {
-        // MusicXmlExporter.BuildDocument only ever reads part.Staves.FirstOrDefault().
-        // A piano score's bass clef staff — the whole left hand — never reaches the
-        // file. This test documents the current (broken) behavior on purpose: if it
-        // ever starts failing because someone fixed multi-staff export, that's a sign
-        // to delete this test and add real "second staff round-trips" coverage instead
-        // of a "the bug is still there" assertion.
-        var score = Score.CreatePianoScore("Test");
-        var treble = score.Parts[0].Staves[0];
-        var bass   = score.Parts[0].Staves[1];
-        treble.GetOrAddMeasure(1, TimeSignature.Common).AddNote(new Note { Duration = Duration.Quarter, Pitch = Pitch.MiddleC });
-        bass.GetOrAddMeasure(1, TimeSignature.Common).AddNote(new Note { Duration = Duration.Quarter, Pitch = new Pitch(NoteName.C, Accidental.Natural, 3) });
-
-        var result = await RoundTripAsync(score);
-
-        // Only one staff survives per part today — this is data loss, not a stylistic gap.
-        result.Parts[0].Staves.Should().HaveCount(1,
-            "known bug: MusicXmlExporter/Importer don't support more than one staff per part yet");
-    }
-
-    [Fact]
-    public async Task KnownGap_SlursHairpinsDynamicsLyricsAndTies_AreNotExported()
-    {
-        var score = Score.CreatePianoScore("Test");
-        var staff = score.Parts[0].Staves[0];
-        var measure = staff.GetOrAddMeasure(1, TimeSignature.Common);
-        var note = new Note
-        {
-            Duration     = Duration.Quarter,
-            Pitch        = Pitch.MiddleC,
-            Articulation = Articulation.Staccato,
-            IsTiedTo     = true
-        };
-        note.Lyrics.Add(new Lyric { Text = "la", Syllable = LyricSyllable.Single });
-        measure.AddNote(note);
-        measure.Dynamics.Add(new Dynamic { Level = DynamicLevel.Ff, TickOffset = 0 });
-        measure.Hairpins.Add(new Hairpin { Type = HairpinType.Crescendo, StartTick = 0, EndTick = 512 });
-        measure.Slurs.Add(new Slur { StartNoteId = note.Id, EndNoteId = note.Id });
-
-        var result = await RoundTripAsync(score);
-        var resultMeasure = result.Parts[0].Staves[0].Measures[0];
-        var resultNote = resultMeasure.Notes.Single();
-
-        // None of this notation markup is written by MusicXmlExporter today — only
-        // pitch/rest, duration, dots, and chord notes are. Documented here so a future
-        // exporter change either fixes these together or this test is updated alongside it.
-        resultMeasure.Dynamics.Should().BeEmpty("dynamics aren't exported yet");
-        resultMeasure.Hairpins.Should().BeEmpty("hairpins aren't exported yet");
-        resultMeasure.Slurs.Should().BeEmpty("slurs aren't exported yet");
-        resultNote.Lyrics.Should().BeEmpty("lyrics aren't exported yet");
-        resultNote.Articulation.Should().Be(Articulation.None, "articulations aren't exported yet");
-        resultNote.IsTiedTo.Should().BeFalse("ties aren't exported yet");
     }
 }

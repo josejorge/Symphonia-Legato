@@ -4,8 +4,8 @@ Description: Project documentation: changelog.
 Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
-Last edit date: 2026-12-22
-Version: 1.1.0
+Last edit date: 2026-12-28
+Version: 1.2.0
 -->
 # Changelog
 
@@ -16,6 +16,47 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [4.0.0] — 2026-12-28
+
+Stabilisation release. A new test project drives the real main window; run against the
+previous code, 19 of its first 25 tests failed.
+
+### Fixed — note entry and navigation
+- Dot, Rest, entry-mode, Metronome and AI toggles did nothing (each click toggled twice).
+- Notes on ledger lines could not be entered by clicking.
+- Clicking between two notes now inserts; clicking above or below a note builds a chord.
+- Ctrl shortcuts, Ctrl+Z/Y, arrow keys, and Space after a toolbar click now work.
+- Deleting a note and typing continues at that place; New resets the entry point.
+- Several menu items did nothing. All of them now act.
+- The app crashed or lost the cursor when playback scrolled a long score.
+- New, Open and Exit ask before discarding unsaved work.
+- Dialogs opened a second time no longer trigger their earlier, closed copies.
+
+### Fixed — lost data
+- **Saving a piano score dropped the whole left hand.** `.enscore` and MusicXML now keep every
+  staff, plus slurs, ties, dynamics, hairpins, lyrics, articulations, fingering, barlines,
+  tempo marks, and clef, key and meter changes.
+- `.enscore` also keeps subtitle, lyricist, arranger, notes, page size, mixer and annotations.
+- A leftover temporary file no longer makes every later save fail.
+- File ▸ Open failed for MusicXML and MIDI files, although the dialog offered them.
+- MIDI import drifted out of time, split chords, and ignored rests, tempo and meter.
+
+### Fixed — layout, playback, export, analysis
+- Layout rewritten: staves aligned in shared columns, real pages, stems meeting beams.
+- Tied notes sound as one note; overlapping notes no longer produce invalid MIDI.
+- Count-in no longer shifts the cursor; tempo, loop and mixer changes apply while playing.
+- With no MIDI device, playback runs silently to its end instead of hanging.
+- SVG export writes every page, black on white; PNG export has the right resolution.
+- Chord names report the true bass note; key changes persist; fingering follows bar order.
+- Restoring a version from Git History changes only that score and stays on the branch.
+- Android: missing service registration (startup crash) and opened scores never being shown.
+  **Not built or run**: this needs the Android workload.
+
+### Added
+- Tie command, clicking two notes to slur, add/insert/delete measures, key, meter and clef menus.
+- In-app manual; compressed MusicXML (`.mxl`) import; messages saying what an import left out.
+- `SymphoniaLegato.Desktop.Tests`, `tools/bump_header.py`; 201 tests in total (was 139).
 
 ### Changed (2026-12-22)
 - Internal development notes are no longer part of the public repository.
