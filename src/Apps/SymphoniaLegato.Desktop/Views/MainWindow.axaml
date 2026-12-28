@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 2.0.0
+Version: 2.1.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -71,7 +71,16 @@ Version: 2.0.0
         <MenuItem Header="_Undo"   Command="{Binding UndoCommand}"  InputGesture="Ctrl+Z"/>
         <MenuItem Header="_Redo"   Command="{Binding RedoCommand}"  InputGesture="Ctrl+Y"/>
         <Separator/>
-        <MenuItem Header="Score _Properties..." Command="{Binding ShowScorePropertiesCommand}"
+        <MenuItem Header="Cu_t"        Command="{Binding ScoreEditor.CutCommand}"       InputGesture="Ctrl+X"/>
+        <MenuItem Header="_Copy"       Command="{Binding ScoreEditor.CopyCommand}"      InputGesture="Ctrl+C"/>
+        <MenuItem Header="_Paste"      Command="{Binding ScoreEditor.PasteCommand}"     InputGesture="Ctrl+V"/>
+        <MenuItem Header="_Delete"     Command="{Binding ScoreEditor.DeleteSelectedNoteCommand}" InputGesture="Delete"/>
+        <MenuItem Header="Select _All Notes on This Staff" Command="{Binding ScoreEditor.SelectAllCommand}" InputGesture="Ctrl+A"/>
+        <Separator/>
+        <MenuItem Header="Make Note _Shorter" Command="{Binding ScoreEditor.ShortenNoteCommand}"  InputGesture="Q"/>
+        <MenuItem Header="Make Note _Longer"  Command="{Binding ScoreEditor.LengthenNoteCommand}" InputGesture="W"/>
+        <Separator/>
+        <MenuItem Header="Score P_roperties..." Command="{Binding ShowScorePropertiesCommand}"
                   InputGesture="Ctrl+Shift+P"/>
       </MenuItem>
 
@@ -227,6 +236,20 @@ Version: 2.0.0
           </Button>
           <Button Classes="tool" ToolTip.Tip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo" Command="{Binding RedoCommand}">
             <controls:SymbolIcon Symbol="Redo"/>
+          </Button>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="group">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button Classes="tool" ToolTip.Tip="Cut the selected notes (Ctrl+X)" AutomationProperties.Name="Cut" Command="{Binding ScoreEditor.CutCommand}">
+            <controls:SymbolIcon Symbol="Cut"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Copy the selected notes — Shift+click selects several (Ctrl+C)" AutomationProperties.Name="Copy" Command="{Binding ScoreEditor.CopyCommand}">
+            <controls:SymbolIcon Symbol="Copy"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Paste from the selected note on (Ctrl+V)" AutomationProperties.Name="Paste" Command="{Binding ScoreEditor.PasteCommand}">
+            <controls:SymbolIcon Symbol="Paste"/>
           </Button>
           </StackPanel>
         </Border>

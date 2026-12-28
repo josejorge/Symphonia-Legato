@@ -24,6 +24,25 @@ playback cursor sweep the sheet.
 The **highlighted measure** is where notes typed on the keyboard or played on the piano keys go.
 Click a note to continue after it, or use Alt+Up / Alt+Down to change staff.
 
+### Changing the length of a note
+
+Click the note, then press **Q** (half as long) or **W** (twice as long), or use the Edit menu.
+In selection mode (N), choosing a length or the dot in the palette also changes the selected note.
+
+The other notes stay on their beat: a shorter note leaves a rest, a longer one replaces what follows.
+A length that would cross the bar line is refused.
+
+### Selecting, copying and pasting
+
+1. Click the first note, then **Shift+click** the last one (or hold Shift and press ← / →).
+   **Ctrl+A** selects the whole staff. A selection stays on one staff.
+2. **Ctrl+C** copies, **Ctrl+X** cuts.
+3. Click the note where the music should start, or move to an empty measure with Ctrl+→, and press
+   **Ctrl+V**. Pasting **replaces** what is there; Ctrl+Z brings it back.
+
+Pressing Ctrl+V again, or right after copying, continues after the notes that are selected.
+Dynamics and hairpins are not copied.
+
 ### Adding lines and measures
 
 - **New line** (Ctrl+Enter) adds a line of music under the last one.

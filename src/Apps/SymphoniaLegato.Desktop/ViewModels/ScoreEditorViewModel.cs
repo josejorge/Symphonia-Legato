@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.0.0
+// Version: 3.1.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -22,6 +22,8 @@ namespace SymphoniaLegato.Desktop.ViewModels;
 /// </summary>
 public sealed partial class ScoreEditorViewModel : ViewModelBase
 {
+    // Selecting several notes, the clipboard and note lengths: ScoreEditorViewModel.Selection.cs
+
     private const double MinZoom = 0.25, MaxZoom = 8.0, ZoomStep = 1.25;
     private const int MaxMidi = 127;
 
@@ -109,6 +111,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             SelectedNoteId = null;
             _caretIndex = null;
         }
+        ForgetMissingSelection();
         if (Editor is { } editor)
             SelectedMeasure = Math.Clamp(SelectedMeasure, 1, Math.Max(1, editor.Score.TotalMeasures));
         RefreshLayout();
@@ -174,6 +177,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
         SelectedMeasure = measureNumber;
         _caretIndex     = caretIndex;
         SelectedNoteId  = noteId;
+        CollapseSelection(); // even when the same note was already the selected one
     }
 
     /// <summary>After an edit, Space plays from the top again instead of from a note
@@ -265,7 +269,9 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
     private void ChangeSelectedPitch(Func<Pitch, Pitch> change)
     {
-        if (Editor is null || FindSelected() is not { } sel || sel.Note.Pitch is not { } pitch) return;
+        if (Editor is null) return;
+        if (SelectedNoteIds.Count > 1) { ChangePitchOfAll(change); return; }
+        if (FindSelected() is not { } sel || sel.Note.Pitch is not { } pitch) return;
         var root  = change(pitch);
         var chord = sel.Note.ChordNotes.Select(change).ToList();
         if (chord.Append(root).Any(p => p.MidiNumber is < 0 or > MaxMidi))
@@ -283,19 +289,26 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     private void ToggleInputMode() => InputMode = !InputMode;
 
     [RelayCommand]
-    private void SelectDuration(NoteValue value) => SelectedDuration = new Duration(value, Dotted ? 1 : 0);
+    private void SelectDuration(NoteValue value)
+    {
+        SelectedDuration = new Duration(value, Dotted ? 1 : 0);
+        ApplyPaletteLength();
+    }
 
     [RelayCommand]
     private void ToggleDot() => Dotted = !Dotted;
 
-    partial void OnDottedChanged(bool value) =>
+    partial void OnDottedChanged(bool value)
+    {
         SelectedDuration = new Duration(SelectedDuration.Value, value ? 1 : 0);
+        ApplyPaletteLength();
+    }
 
     [RelayCommand]
     private void ToggleRest() => InputRest = !InputRest;
 
     partial void OnInputModeChanged(bool value) =>
-        Report(value ? "Note entry mode" : "Selection mode — press N to enter notes again");
+        Report(value ? "Note entry mode" : "Selection mode: the palette now changes the selected note — press N to enter notes again");
 
     /// <summary>While entering notes: arms an accidental for the next one (choosing it again
     /// cancels it). In selection mode: changes the selected note straight away.</summary>
@@ -522,6 +535,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     [RelayCommand]
     private void DeleteSelectedNote()
     {
+        if (SelectedNoteIds.Count > 1) { DeleteAllSelected(); return; }
         if (Editor is null || FindSelected() is not { } sel) return;
         int index = sel.Measure.Notes.IndexOf(sel.Note);
         Guid? previous = index > 0 ? sel.Measure.Notes[index - 1].Id : null;

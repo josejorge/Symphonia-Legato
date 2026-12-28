@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 using System.ComponentModel;
 using Avalonia.Controls;
@@ -57,12 +57,18 @@ public sealed partial class ScoreEditorView : UserControl
     private void OnNoteClicked(object? sender, NoteClickedEventArgs e)
     {
         if (DataContext is not ScoreEditorViewModel vm) return;
-        vm.ClickNote(e.StaffId, e.MeasureNumber, e.NoteId);
+        if (e.Extend) vm.ExtendSelectionTo(e.StaffId, e.MeasureNumber, e.NoteId);
+        else vm.ClickNote(e.StaffId, e.MeasureNumber, e.NoteId);
     }
 
     private void OnStaffPositionClicked(object? sender, StaffPositionClickedEventArgs e)
     {
         if (DataContext is not ScoreEditorViewModel vm) return;
+        if (e.Extend)
+        {
+            vm.ExtendSelectionTo(e.StaffId, e.MeasureNumber, e.ChordNoteId, e.InsertIndex);
+            return;
+        }
         vm.EnterNoteAtPosition(e.StaffId, e.MeasureNumber, e.StaffPosition, e.Clef, e.KeySignature,
             e.InsertIndex, e.ChordNoteId);
     }

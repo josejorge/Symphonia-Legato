@@ -17,7 +17,7 @@ and move notable completions into `CHANGELOG.md`.
       to `SelectedDuration.Value`.
 - [x] **Reported 2026-12-28, fixed in 4.1.0:** silent metronome, piano keys not writing notes, no
       visible note palette, no way to add a line, unreadable side panels, no application icon.
-- [ ] Change the length of an existing note (today: delete it and enter it again).
+- [x] Change the length of an existing note (4.2.0).
 - [ ] Buttons for repeat signs, double bars and tempo words (drawn and saved, but no way to add them).
 - [ ] Delete a single dynamic, hairpin or slur other than with Undo.
 - [ ] **No tuplets** in the model, entry or playback. (Ties: done 2026-12-28.)
@@ -47,8 +47,10 @@ and move notable completions into `CHANGELOG.md`.
       for now; would need `ScoreCanvas`'s click routing to carry the Shift
       modifier through to the ViewModel.
 - [ ] Drag a note vertically to change pitch; drag horizontally to move in time.
-- [ ] Cut / copy / paste of note ranges and measures.
-- [ ] Selection of multiple notes (marquee / shift-click) + bulk operations.
+- [x] Cut / copy / paste of note ranges on one staff (4.2.0).
+- [ ] Select and copy across both staves at once; copy dynamics and hairpins too.
+- [x] Selection of multiple notes by Shift+click or keyboard (4.2.0).
+- [ ] Selection by dragging a box; length, articulation and accidentals on several notes at once.
 - [ ] Tuplet entry (3, 5, …). (Tie and slur entry: done 2026-12-28.)
 - [ ] Insert vs. overwrite entry modes; caret-based step entry indicator.
 - [x] Transpose whole score by semitones — fixed 2026-09-15: Score ▸ Transpose

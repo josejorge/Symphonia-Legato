@@ -89,8 +89,12 @@
 ## Phase 6 — Everyday editing
 
 - [x] Visible note palette, add-line command, piano-key entry, audible metronome, icon (4.1.0)
-- [ ] Change the length of existing notes; move notes by dragging
-- [ ] Select several notes; cut, copy and paste
+- [x] Change the length of existing notes (4.2.0)
+- [ ] Move notes by dragging
+- [x] Select several notes on a staff; cut, copy and paste (4.2.0)
+- [ ] Copy both staves at once
 - [ ] Repeat signs, double bars and tempo words from the palette
 - [ ] Tuplets
 - [ ] Autosave and crash recovery
+
+Features to take from MuseScore and Audiveris, and their order: [FEATURE_PORTING.md](FEATURE_PORTING.md).

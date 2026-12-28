@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using System.Globalization;
 using Avalonia;
@@ -24,7 +24,7 @@ public enum Symbol
     // Score structure
     AddLine, AddMeasure, RemoveMeasure,
     // Commands
-    New, Open, Save, Undo, Redo, Rewind, Play, Pause, Stop, Loop, Metronome, CountIn, Plus, Minus,
+    New, Open, Save, Undo, Redo, Cut, Copy, Paste, Rewind, Play, Pause, Stop, Loop, Metronome, CountIn, Plus, Minus,
     Piano, Mixer, History, Assistant, Theme, Pencil, Delete, Hands, Close, Refresh
 }
 
@@ -87,6 +87,9 @@ public sealed class SymbolIcon : Control
         [Symbol.Save]      = new("M4,4 H17 L20,7 V20 H4 Z M8,4 V9 H15 V4 M7,20 V13 H17 V20"),
         [Symbol.Undo]      = new("M8,5 L4,9 L8,13 M4,9 H14 C21.5,9 21.5,19 14,19 H9"),
         [Symbol.Redo]      = new("M16,5 L20,9 L16,13 M20,9 H10 C2.5,9 2.5,19 10,19 H15"),
+        [Symbol.Cut]       = new("M6,3 L16.5,16.5 M18,3 L7.5,16.5 " + Circle(6, 18.5, 2.5) + Circle(18, 18.5, 2.5)),
+        [Symbol.Copy]      = new("M8,8 H20 V21 H8 Z M16,8 V3 H4 V16 H8"),
+        [Symbol.Paste]     = new("M8,5 H5 V21 H19 V5 H16 M8,3 H16 V7 H8 Z M8.5,12 H15.5 M8.5,16 H15.5"),
         [Symbol.Rewind]    = new(null, "M20,5 L9,12 L20,19 Z M5,5 H8 V19 H5 Z"),
         [Symbol.Play]      = new(null, "M7,4 L20,12 L7,20 Z"),
         [Symbol.Pause]     = new(null, "M6,4 H10 V20 H6 Z M14,4 H18 V20 H14 Z"),

@@ -6,16 +6,14 @@
 // Last edit date: 2026-12-28
 // Version: 1.0.0
 
-using SymphoniaLegato.Core.Models;
-
-namespace SymphoniaLegato.ImportExport;
+namespace SymphoniaLegato.Core.Models;
 
 /// <summary>
 /// The editor stores a measure as notes and rests that follow each other without gaps.
-/// Imported music is timed freely, so silence becomes rests and a length that no single
+/// Imported or pasted music is timed freely, so silence becomes rests and a length that no single
 /// note value can express becomes several tied notes.
 /// </summary>
-internal static class NoteSequencer
+public static class NoteSequencer
 {
     private const int MaxDots = 2;
 
@@ -46,6 +44,15 @@ internal static class NoteSequencer
             measure.AddNote(new Note { Duration = duration });
     }
 
+    /// <summary>The same sound again, to be tied to from <paramref name="note"/>. Articulation,
+    /// fingering and lyrics belong to the first piece only.</summary>
+    public static Note Continuation(Note note)
+    {
+        var next = new Note { Pitch = note.Pitch, Duration = note.Duration, Velocity = note.Velocity, Hand = note.Hand };
+        next.ChordNotes.AddRange(note.ChordNotes);
+        return next;
+    }
+
     /// <summary>Adds a note sounding from start to end (ticks inside the measure). The given
     /// object becomes the first piece, so references to it stay valid.</summary>
     /// <returns>The last tied piece, or null if the length is too short to write.</returns>
@@ -59,8 +66,7 @@ internal static class NoteSequencer
         var last = note;
         for (int i = 0; i < pieces.Count; i++)
         {
-            var piece = i == 0 ? note : new Note { Pitch = note.Pitch, Velocity = note.Velocity, Hand = note.Hand };
-            if (i > 0) piece.ChordNotes.AddRange(note.ChordNotes);
+            var piece = i == 0 ? note : Continuation(note);
             piece.Duration = pieces[i];
             piece.IsTiedTo = i < pieces.Count - 1 ? !note.IsRest : tiedOnwards;
             measure.AddNote(piece);

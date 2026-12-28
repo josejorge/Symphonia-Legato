@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 1.1.1
+// Version: 1.2.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -29,6 +29,9 @@ public sealed partial class ShortcutsViewModel : ViewModelBase
         new ShortcutGroup("Edit", [
             new("Ctrl+Z", "Undo"),
             new("Ctrl+Y / Ctrl+Shift+Z", "Redo"),
+            new("Ctrl+X / C / V", "Cut, copy, paste the selected notes"),
+            new("Shift+click / Shift+← →", "Select several notes on a staff"),
+            new("Ctrl+A", "Select every note on the staff"),
             new("Ctrl+Shift+P", "Score Properties..."),
         ]),
         new ShortcutGroup("View", [
@@ -44,6 +47,7 @@ public sealed partial class ShortcutsViewModel : ViewModelBase
             new("A – G", "Enter a note (octave nearest the previous note)"),
             new("Shift+A – G", "Add a pitch to the selected note (chord entry)"),
             new("1 – 6", "Set duration: whole, half, quarter, eighth, 16th, 32nd"),
+            new("Q / W", "Make the selected note shorter / longer"),
             new("R", "Toggle rest"),
             new(".", "Toggle dot"),
             new("N", "Switch between note entry and selection mode"),

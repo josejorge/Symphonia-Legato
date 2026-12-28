@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.5.0
+// Version: 2.0.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Models;
@@ -113,6 +113,66 @@ public sealed class ScoreEditor
 
     public void DeleteNote(Guid staffId, int measureNumber, Guid noteId) =>
         Execute(new DeleteNoteCommand(staffId, measureNumber, noteId));
+
+    // ── Several notes at once ─────────────────────────────────────────
+
+    /// <summary>
+    /// Changes how long a note or rest lasts. Everything else in the measure stays on its
+    /// beat: a shorter note leaves a rest before the next one, a longer one takes the place
+    /// of what follows.
+    /// </summary>
+    /// <returns>How many notes were replaced, or null (nothing changed) if the new length
+    /// would cross the bar line.</returns>
+    public int? ChangeDuration(Guid staffId, int measureNumber, Guid noteId, Duration duration)
+    {
+        if (FindStaff(staffId) is not { } staff || staff.GetMeasure(measureNumber) is not { } measure
+            || measure.Notes.Find(n => n.Id == noteId) is not { } note
+            || note.TickOffset + duration.Ticks > measure.TimeSignature.TicksPerMeasure) return null;
+        var changed = note.Copy(keepId: true);
+        changed.Duration = duration;
+        var writer = new PassageWriter(staff, measureNumber, note.TickOffset, [changed]);
+        Execute(new RewriteMeasuresCommand(staffId, $"Change {note} to {duration}", writer.Contents));
+        return writer.Replaced;
+    }
+
+    /// <summary>Writes a copied passage over a staff from a beat, adding measures at the end
+    /// if it needs them.</summary>
+    /// <returns>The pasted notes and rests in order, and how many notes they replaced.</returns>
+    public (IReadOnlyList<Guid> Pasted, int Replaced) Paste(Guid staffId, int measureNumber, int tick, Passage passage)
+    {
+        if (FindStaff(staffId) is not { } staff) return ([], 0);
+        var (notes, slurs) = passage.Instantiate();
+        var writer = new PassageWriter(staff, measureNumber, tick, notes);
+        foreach (var slur in slurs)
+        {
+            slur.StartMeasure = writer.MeasureOf[slur.StartNoteId];
+            slur.EndMeasure   = writer.MeasureOf[slur.EndNoteId];
+        }
+        Execute(new RewriteMeasuresCommand(staffId, $"Paste {passage.NoteCount} note(s)", writer.Contents, slurs));
+        return (writer.Written, writer.Replaced);
+    }
+
+    /// <summary>Deletes several notes in one step; later notes in their measures move up,
+    /// as when deleting a single note.</summary>
+    public void DeleteNotes(Guid staffId, IReadOnlySet<Guid> noteIds) =>
+        Rewrite(staffId, noteIds, $"Delete {noteIds.Count} notes", (_, _) => null);
+
+    /// <summary>Replaces several notes in one step. <paramref name="change"/> receives a copy
+    /// it may alter; returning null removes the note.</summary>
+    public void ChangeNotes(Guid staffId, IReadOnlySet<Guid> noteIds, string description, Func<Measure, Note, Note?> change) =>
+        Rewrite(staffId, noteIds, description, change);
+
+    private void Rewrite(Guid staffId, IReadOnlySet<Guid> noteIds, string description, Func<Measure, Note, Note?> change)
+    {
+        var contents = (FindStaff(staffId)?.Measures ?? [])
+            .Where(m => m.Notes.Any(n => noteIds.Contains(n.Id)))
+            .ToDictionary(m => m.Number, m => m.Notes
+                .Select(n => noteIds.Contains(n.Id) ? change(m, n.Copy(keepId: true)) : n).OfType<Note>().ToList());
+        if (contents.Count > 0) Execute(new RewriteMeasuresCommand(staffId, description, contents));
+    }
+
+    private Staff? FindStaff(Guid staffId) =>
+        Score.Parts.SelectMany(p => p.Staves).FirstOrDefault(s => s.Id == staffId);
 
     /// <summary>Changes the meter from a measure onward. Returns false, changing nothing,
     /// if an affected measure already holds more music than the new meter allows.</summary>

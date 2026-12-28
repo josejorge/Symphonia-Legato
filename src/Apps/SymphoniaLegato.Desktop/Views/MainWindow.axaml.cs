@@ -5,7 +5,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 2.0.1
+// Version: 2.1.0
 
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -335,6 +335,10 @@ public sealed partial class MainWindow : Window
         Key.OemPlus  or Key.Add      => Run(vm.ZoomInCommand),
         Key.OemMinus or Key.Subtract => Run(vm.ZoomOutCommand),
         Key.D0       or Key.NumPad0  => Run(vm.ZoomResetCommand),
+        Key.X when !ownsKeys => Run(editor.CutCommand),
+        Key.C when !ownsKeys => Run(editor.CopyCommand),
+        Key.V when !ownsKeys => Run(editor.PasteCommand),
+        Key.A when !ownsKeys => Run(editor.SelectAllCommand),
         Key.Left  when !ownsKeys => Run(() => editor.MoveMeasure(-1)),
         Key.Right when !ownsKeys => Run(() => editor.MoveMeasure(1)),
         Key.Up    when !ownsKeys => Run(() => editor.ShiftSelectedOctave(1)),
@@ -368,9 +372,14 @@ public sealed partial class MainWindow : Window
         Key.E => NoteName.E, Key.F => NoteName.F, Key.G => NoteName.G, _ => null
     };
 
-    /// <summary>Shift+letter stacks a pitch onto the selected note (chord entry).</summary>
-    private static bool HandleShift(Key key, ScoreEditorViewModel editor) =>
-        LetterOf(key) is { } name && Run(() => editor.AddPitchToSelectedNote(name));
+    /// <summary>Shift+letter stacks a pitch onto the selected note (chord entry); Shift+arrow
+    /// extends the selection.</summary>
+    private static bool HandleShift(Key key, ScoreEditorViewModel editor) => key switch
+    {
+        Key.Left  => Run(() => editor.ExtendSelection(-1)),
+        Key.Right => Run(() => editor.ExtendSelection(1)),
+        _ => LetterOf(key) is { } name && Run(() => editor.AddPitchToSelectedNote(name))
+    };
 
     private static bool HandlePlain(Key key, MainWindowViewModel vm, ScoreEditorViewModel editor)
     {
@@ -382,6 +391,8 @@ public sealed partial class MainWindow : Window
         {
             Key.N => Run(editor.ToggleInputModeCommand),
             Key.R => Run(editor.ToggleRestCommand),
+            Key.Q => Run(editor.ShortenNoteCommand),
+            Key.W => Run(editor.LengthenNoteCommand),
             Key.S => Run(editor.ToggleSlurCommand),
             Key.T => Run(editor.ToggleTieCommand),
             Key.OemPeriod or Key.Decimal => Run(editor.ToggleDotCommand),

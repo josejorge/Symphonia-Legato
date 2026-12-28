@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.3.0
+Version: 1.4.0
 -->
 # Changelog
 
@@ -16,6 +16,24 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [4.2.0] — 2026-12-28
+
+### Added
+- **Change the length of a note already on the sheet**: Q / W (shorter / longer), Edit menu, or the
+  note palette in selection mode. Other notes keep their beat. A length that would cross the bar line
+  is refused.
+- **Select several notes** on a staff: Shift+click, Shift+← / →, Ctrl+A. Delete and the ↑ / ↓ keys act
+  on all of them, as one undo step.
+- **Cut, copy and paste** (toolbar, Edit menu, Ctrl+X / C / V), between staves and between scores.
+  Pasting replaces from the selected note on, splits and ties notes at bar lines, and adds measures
+  at the end if needed. Slurs, ties, chords, articulations, fingering and lyrics are copied.
+- `docs/FEATURE_PORTING.md`: what can be taken from MuseScore and Audiveris.
+
+### Changed
+- In selection mode the palette shows the length of the selected note.
+- Shift+click on the staff extends the selection instead of writing a note.
+- `NoteSequencer` moved from ImportExport to Core, shared by importing and pasting.
 
 ## [4.1.0] — 2026-12-28
 

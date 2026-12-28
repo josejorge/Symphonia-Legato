@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -76,6 +76,26 @@ public sealed class Note
 
     // ── Lyrics ──────────────────────────────────────────────────────
     public List<Lyric> Lyrics { get; init; } = [];
+
+    /// <summary>A separate note with the same music. State the score works out for itself
+    /// (beams, stems, positions) is left to be derived again.</summary>
+    /// <param name="keepId">True to stand in for this note, so slurs and the selection still
+    /// find it; false for an independent copy.</param>
+    public Note Copy(bool keepId = false)
+    {
+        var copy = new Note
+        {
+            Id = keepId ? Id : Guid.NewGuid(),
+            Pitch = Pitch, Duration = Duration, TickOffset = TickOffset, IsTiedTo = IsTiedTo,
+            Articulation = Articulation, Hand = Hand, PitchBend = PitchBend, Velocity = Velocity, Fingering = Fingering
+        };
+        copy.ChordNotes.AddRange(ChordNotes);
+        copy.Lyrics.AddRange(Lyrics.Select(l => new Lyric
+        {
+            NoteId = copy.Id, Text = l.Text, Verse = l.Verse, Syllable = l.Syllable
+        }));
+        return copy;
+    }
 
     public override string ToString() =>
         IsRest ? $"Rest({Duration})" : $"{Pitch}({Duration})";

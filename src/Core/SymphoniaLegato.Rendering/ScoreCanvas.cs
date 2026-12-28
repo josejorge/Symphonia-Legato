@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -16,16 +16,19 @@ using SymphoniaLegato.Core.Models;
 
 namespace SymphoniaLegato.Rendering;
 
-public sealed class NoteClickedEventArgs(Guid noteId, int measureNumber, Guid staffId) : EventArgs
+public sealed class NoteClickedEventArgs(Guid noteId, int measureNumber, Guid staffId, bool extend = false) : EventArgs
 {
     public Guid NoteId { get; } = noteId;
     public int MeasureNumber { get; } = measureNumber;
     public Guid StaffId { get; } = staffId;
+    /// <summary>Shift was held: extend the selection up to here.</summary>
+    public bool Extend { get; } = extend;
 }
 
 public sealed class StaffPositionClickedEventArgs(
     Guid staffId, int measureNumber, int staffPosition,
-    Clef clef, KeySignature keySignature, int insertIndex = int.MaxValue, Guid? chordNoteId = null) : EventArgs
+    Clef clef, KeySignature keySignature, int insertIndex = int.MaxValue, Guid? chordNoteId = null,
+    bool extend = false) : EventArgs
 {
     public Guid StaffId { get; } = staffId;
     public int MeasureNumber { get; } = measureNumber;
@@ -36,6 +39,8 @@ public sealed class StaffPositionClickedEventArgs(
     public int InsertIndex { get; } = insertIndex;
     /// <summary>Set when the click is straight above or below a note: add to its chord.</summary>
     public Guid? ChordNoteId { get; } = chordNoteId;
+    /// <summary>Shift was held: extend the selection up to here instead of writing a note.</summary>
+    public bool Extend { get; } = extend;
 }
 
 /// <summary>
@@ -78,6 +83,13 @@ public sealed class ScoreCanvas : Control
     public bool ShowPageChrome { get => GetValue(ShowPageChromeProperty); set => SetValue(ShowPageChromeProperty, value); }
     public LayoutResult? LayoutResult { get => GetValue(LayoutResultProperty); set => SetValue(LayoutResultProperty, value); }
     public double Zoom { get => GetValue(ZoomProperty); set => SetValue(ZoomProperty, value); }
+    /// <summary>Everything selected; <see cref="SelectedNoteId"/> is the end that moves.</summary>
+    public static readonly StyledProperty<IReadOnlySet<Guid>?> SelectedNoteIdsProperty =
+        AvaloniaProperty.Register<ScoreCanvas, IReadOnlySet<Guid>?>(nameof(SelectedNoteIds));
+    public IReadOnlySet<Guid>? SelectedNoteIds { get => GetValue(SelectedNoteIdsProperty); set => SetValue(SelectedNoteIdsProperty, value); }
+
+    private bool IsSelected(Guid noteId) => noteId == SelectedNoteId || SelectedNoteIds?.Contains(noteId) == true;
+
     public Guid? SelectedNoteId { get => GetValue(SelectedNoteIdProperty); set => SetValue(SelectedNoteIdProperty, value); }
     public bool ShowHandColoring { get => GetValue(ShowHandColoringProperty); set => SetValue(ShowHandColoringProperty, value); }
     /// <summary>Absolute domain tick of the playback cursor; &lt; 0 hides it.</summary>
@@ -146,6 +158,7 @@ public sealed class ScoreCanvas : Control
         LayoutResultProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => { s.InvalidateMeasure(); s.InvalidateVisual(); });
         ZoomProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => { s.InvalidateMeasure(); s.InvalidateVisual(); });
         SelectedNoteIdProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
+        SelectedNoteIdsProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         ShowHandColoringProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         PlaybackTickProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.OnPlaybackTickChanged());
         CurrentMeasureProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
@@ -535,7 +548,7 @@ public sealed class ScoreCanvas : Control
 
         // Noteheads — chord tones look exactly like the main note
         bool isFilled = elem.NoteValue < NoteValue.Half;
-        bool isSelected = elem.NoteId == SelectedNoteId;
+        bool isSelected = IsSelected(elem.NoteId);
         IBrush ink = isSelected ? SelectBrush
             : ShowHandColoring && elem.Hand != Hand.Unassigned
                 ? (elem.Hand == Hand.Right ? RightHandBrush : LeftHandBrush)
@@ -609,7 +622,7 @@ public sealed class ScoreCanvas : Control
     {
         double cx = elem.X;
         double midY = staffTop + sp * 2; // middle of staff
-        if (elem.NoteId == SelectedNoteId) // rests can be selected and deleted too
+        if (IsSelected(elem.NoteId)) // rests can be selected and deleted too
             ctx.DrawRectangle(SelectionHalo, null, new Rect(cx - sp, midY - sp * 1.8, sp * 2, sp * 3.6), sp * 0.3, sp * 0.3);
 
         switch (elem.NoteValue)
@@ -935,11 +948,12 @@ public sealed class ScoreCanvas : Control
         Focus();
         if (HitTestScore(e.GetPosition(this)) is not { } hit) return;
         e.Handled = true;
+        bool extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
         // Selection itself belongs to the view model (SelectedNoteId is bound to it).
         if (hit.Element is { } element)
         {
-            NoteClicked?.Invoke(this, new NoteClickedEventArgs(element.NoteId, hit.Measure.MeasureNumber, hit.Staff.StaffId));
+            NoteClicked?.Invoke(this, new NoteClickedEventArgs(element.NoteId, hit.Measure.MeasureNumber, hit.Staff.StaffId, extend));
             return;
         }
 
@@ -952,7 +966,7 @@ public sealed class ScoreCanvas : Control
         };
         StaffPositionClicked?.Invoke(this, new StaffPositionClickedEventArgs(
             hit.Staff.StaffId, hit.Measure.MeasureNumber, hit.StaffPosition,
-            clef, hit.Measure.KeySignature, hit.InsertIndex, hit.ChordNoteId));
+            clef, hit.Measure.KeySignature, hit.InsertIndex, hit.ChordNoteId, extend));
     }
 
     /// <summary>Canvas rectangle around a note's staff column, for scrolling it into view.</summary>
