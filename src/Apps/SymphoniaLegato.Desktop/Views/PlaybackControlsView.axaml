@@ -4,63 +4,50 @@ Description: XAML layout for the playback transport controls.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.1.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SymphoniaLegato.Desktop.ViewModels"
+             xmlns:controls="using:SymphoniaLegato.Desktop.Controls"
              x:Class="SymphoniaLegato.Desktop.Views.PlaybackControlsView"
              x:DataType="vm:PlaybackViewModel">
 
-  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+  <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
 
-    <Button Command="{Binding RewindCommand}"
-            ToolTip.Tip="Rewind"
-            Classes="toolbar-btn" Content="&#x23EE;"/>
-
-    <Button Command="{Binding PlayPauseCommand}"
-            ToolTip.Tip="Play / Pause (Space)"
-            Classes="toolbar-btn playback-main">
-      <TextBlock Text="{Binding IsPlaying, Converter={StaticResource BoolToPlayPauseConverter}}"/>
+    <Button Classes="tool" ToolTip.Tip="Back to the start" AutomationProperties.Name="Rewind" Command="{Binding RewindCommand}">
+      <controls:SymbolIcon Symbol="Rewind"/>
+    </Button>
+    <Button Classes="tool primary" ToolTip.Tip="Play / Pause (Space)" AutomationProperties.Name="Play or pause"
+            Command="{Binding PlayPauseCommand}" MinWidth="42">
+      <Panel>
+        <controls:SymbolIcon Symbol="Play"  IsVisible="{Binding !IsPlaying}"/>
+        <controls:SymbolIcon Symbol="Pause" IsVisible="{Binding IsPlaying}"/>
+      </Panel>
+    </Button>
+    <Button Classes="tool" ToolTip.Tip="Stop (Escape)" AutomationProperties.Name="Stop" Command="{Binding StopCommand}">
+      <controls:SymbolIcon Symbol="Stop"/>
     </Button>
 
-    <Button Command="{Binding StopCommand}"
-            ToolTip.Tip="Stop"
-            Classes="toolbar-btn" Content="&#x23F9;"/>
+    <ToggleButton Classes="tool" ToolTip.Tip="Loop (L)" AutomationProperties.Name="Loop" IsChecked="{Binding IsLooping}">
+      <controls:SymbolIcon Symbol="Loop"/>
+    </ToggleButton>
+    <ToggleButton Classes="tool" ToolTip.Tip="Metronome click during playback" AutomationProperties.Name="Metronome during playback" IsChecked="{Binding MetronomeEnabled}">
+      <controls:SymbolIcon Symbol="Metronome"/>
+    </ToggleButton>
+    <ToggleButton Classes="tool" ToolTip.Tip="Count in: one bar of clicks before playback starts" AutomationProperties.Name="Count-in before playback" IsChecked="{Binding CountInEnabled}">
+      <controls:SymbolIcon Symbol="CountIn"/>
+    </ToggleButton>
 
-    <Separator Width="1" Margin="4,6" Background="{DynamicResource BorderBrush}"/>
+    <TextBlock Text="{Binding Position, StringFormat='{}{0:mm\\:ss}'}" Margin="6,0"
+               VerticalAlignment="Center" FontSize="12" ToolTip.Tip="Playback position"/>
 
-    <!-- Tempo multiplier -->
-    <TextBlock Text="Tempo:" VerticalAlignment="Center"
-               Foreground="{DynamicResource ForegroundDimColor}" FontSize="11"/>
-    <Slider Minimum="0.25" Maximum="4.0" Value="{Binding TempoMultiplier}"
-            Width="80" VerticalAlignment="Center" ToolTip.Tip="Tempo multiplier"/>
+    <TextBlock Classes="caption" Text="Speed" VerticalAlignment="Center"/>
+    <Slider Classes="compact" Minimum="0.25" Maximum="4.0" Value="{Binding TempoMultiplier}"
+            Width="90" VerticalAlignment="Center" ToolTip.Tip="Playback speed"
+            AutomationProperties.Name="Playback speed"/>
     <TextBlock Text="{Binding TempoMultiplier, StringFormat='{}{0:P0}'}"
-               VerticalAlignment="Center" Width="42" FontSize="11"
-               Foreground="{DynamicResource ForegroundColor}"/>
-
-    <Separator Width="1" Margin="4,6" Background="{DynamicResource BorderBrush}"/>
-
-    <!-- Position -->
-    <TextBlock Text="{Binding Position, StringFormat='{}{0:mm\\:ss}'}"
-               VerticalAlignment="Center" FontSize="11"
-               Foreground="{DynamicResource ForegroundDimColor}"/>
-
-    <!-- Loop toggle -->
-    <ToggleButton IsChecked="{Binding IsLooping}"
-                  ToolTip.Tip="Loop" Classes="toolbar-btn" Content="&#x1F501;"/>
-
-    <!-- Metronome during playback -->
-    <ToggleButton IsChecked="{Binding MetronomeEnabled}"
-                  ToolTip.Tip="Metronome click on every beat during playback"
-                  Classes="toolbar-btn" Content="&#x1F941;"
-                  AutomationProperties.Name="Metronome during playback"/>
-
-    <!-- Count-in -->
-    <ToggleButton IsChecked="{Binding CountInEnabled}"
-                  ToolTip.Tip="Play one bar of clicks before playback starts"
-                  Classes="toolbar-btn" Content="&#x23F1;"
-                  AutomationProperties.Name="Count-in before playback"/>
+               VerticalAlignment="Center" Width="42" FontSize="12"/>
   </StackPanel>
 </UserControl>

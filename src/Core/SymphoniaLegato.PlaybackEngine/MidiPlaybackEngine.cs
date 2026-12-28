@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 3.0.0
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -208,6 +208,39 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         }
     }
 
+    public Task PrepareAsync() => Task.Run(EnsureOutputDevice);
+
+    private const int PercussionChannel = 9;
+    /// <summary>Clicks between the beats are softer than the beats themselves.</summary>
+    private const int SubdivisionVelocity = 45;
+    private const int ClickMs = 40;
+
+    public async Task PlayClickAsync(ClickKind kind)
+    {
+        EnsureOutputDevice();
+        if (_outputDevice is not { } device) return;
+        var (sound, velocity) = kind switch
+        {
+            ClickKind.Downbeat => (ScoreToMidiConverter.HighWoodBlock, ScoreToMidiConverter.AccentVelocity),
+            ClickKind.Beat     => (ScoreToMidiConverter.LowWoodBlock, ScoreToMidiConverter.ClickVelocity),
+            _                  => (ScoreToMidiConverter.LowWoodBlock, SubdivisionVelocity)
+        };
+        try
+        {
+            var (note, channel) = ((SevenBitNumber)(byte)sound, (FourBitNumber)(byte)PercussionChannel);
+            device.SendEvent(new NoteOnEvent(note, (SevenBitNumber)(byte)velocity) { Channel = channel });
+            await Task.Delay(ClickMs);
+            device.SendEvent(new NoteOffEvent(note, (SevenBitNumber)(byte)0) { Channel = channel });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Metronome click failed");
+        }
+    }
+
+    // The metronome clicks from a timer thread while the UI thread may be playing a note.
+    private readonly object _deviceLock = new();
+
     /// <summary>
     /// Lazily opens <see cref="_preferredDeviceName"/> if set, otherwise the system's
     /// first MIDI output device (index 0 — the Microsoft GS Wavetable Synth on Windows).
@@ -217,6 +250,31 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     private void EnsureOutputDevice()
     {
         if (_outputDevice is not null) return;
+        lock (_deviceLock) OpenOutputDevice();
+    }
+
+    private void OpenOutputDevice()
+    {
+        if (_outputDevice is not null) return; // another thread opened it while we waited
+        OpenPreferredOrDefaultDevice();
+        try { WakeDevice(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Could not wake the MIDI output device"); }
+    }
+
+    /// <summary>
+    /// Plays one inaudible note. Windows' synthesizer only starts its audio stream on the
+    /// first note and fades it in, so that note is nearly silent (measured: about 5% of
+    /// normal volume). Merely opening the device beforehand does not help.
+    /// </summary>
+    private void WakeDevice()
+    {
+        const byte middleC = 60, inaudible = 1;
+        _outputDevice?.SendEvent(new NoteOnEvent((SevenBitNumber)middleC, (SevenBitNumber)inaudible));
+        _outputDevice?.SendEvent(new NoteOffEvent((SevenBitNumber)middleC, (SevenBitNumber)(byte)0));
+    }
+
+    private void OpenPreferredOrDefaultDevice()
+    {
         try
         {
             _outputDevice = _preferredDeviceName is not null
@@ -237,11 +295,14 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
 
     public void SetOutputDevice(string? deviceName)
     {
-        _preferredDeviceName = deviceName;
-        // Close the currently-open device so the next EnsureOutputDevice() call reopens
-        // with the new preference — cheap, and simpler than migrating live playback state.
-        _outputDevice?.Dispose();
-        _outputDevice = null;
+        lock (_deviceLock) // PrepareAsync may be opening it on another thread
+        {
+            _preferredDeviceName = deviceName;
+            // Close the currently-open device so the next EnsureOutputDevice() call reopens
+            // with the new preference — cheap, and simpler than migrating live playback state.
+            _outputDevice?.Dispose();
+            _outputDevice = null;
+        }
     }
 
     // ── Position reporting ───────────────────────────────────────────

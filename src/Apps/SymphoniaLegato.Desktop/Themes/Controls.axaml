@@ -1,0 +1,126 @@
+<!--
+File: Controls.axaml
+Description: Control styles shared by all three themes — tool buttons, panel cards, captions and compact sliders. Colours come from the active theme.
+Author: Jose-Jorge HERNANDEZ
+Company: N/A (personal open-source project, MIT licensed)
+Date: 2026-12-28
+Last edit date: 2026-12-28
+Version: 1.0.0
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Text without its own colour follows whatever it sits in (window, coloured button...). -->
+  <Style Selector=":is(Window)">
+    <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+  </Style>
+
+  <Style Selector="Button">
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment"   Value="Center"/>
+  </Style>
+
+  <!-- ── One flat button for toolbars, palettes and panels ──────── -->
+  <Style Selector=":is(Button).tool">
+    <Setter Property="Background"      Value="Transparent"/>
+    <Setter Property="Foreground"      Value="{DynamicResource ForegroundColor}"/>
+    <Setter Property="BorderBrush"     Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="MinWidth"        Value="32"/>
+    <Setter Property="MinHeight"       Value="32"/>
+    <Setter Property="Padding"         Value="2"/>
+    <Setter Property="CornerRadius"    Value="5"/>
+    <Setter Property="FontSize"        Value="13"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Root"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}">
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Padding="{TemplateBinding Padding}"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <!-- Fluent recolours the content itself when hovered or checked; the border above does that here. -->
+  <Style Selector=":is(Button).tool /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background"      Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Foreground"      Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+  </Style>
+  <Style Selector=":is(Button).tool:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentColor}"/>
+  </Style>
+  <Style Selector=":is(Button).tool:pressed">
+    <Setter Property="Background" Value="{DynamicResource SelectionColor}"/>
+  </Style>
+  <Style Selector=":is(Button).tool:checked, :is(Button).tool.on, :is(Button).primary">
+    <Setter Property="Background" Value="{DynamicResource AccentColor}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentForeground}"/>
+  </Style>
+  <Style Selector=":is(Button).tool:focus-visible">
+    <Setter Property="BorderBrush" Value="{DynamicResource ForegroundColor}"/>
+  </Style>
+  <Style Selector=":is(Button).tool:disabled">
+    <Setter Property="Opacity" Value="0.4"/>
+  </Style>
+
+  <!-- Full-size panel buttons: quiet by default, coloured for the main action. -->
+  <Style Selector=":is(Button).wide">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="MinHeight"           Value="34"/>
+    <Setter Property="Padding"             Value="10,4"/>
+    <Setter Property="BorderBrush"         Value="{DynamicResource BorderBrush}"/>
+  </Style>
+
+  <!-- ── Palette groups ─────────────────────────────────────────── -->
+  <Style Selector="Border.group">
+    <Setter Property="BorderBrush"     Value="{DynamicResource BorderBrush}"/>
+    <Setter Property="BorderThickness" Value="0,0,1,0"/>
+    <Setter Property="Padding"         Value="4,3"/>
+  </Style>
+  <Style Selector="TextBlock.caption">
+    <Setter Property="FontSize"   Value="11"/>
+    <Setter Property="Foreground" Value="{DynamicResource ForegroundDimColor}"/>
+  </Style>
+  <Style Selector="Border.group TextBlock.caption">
+    <Setter Property="FontSize"            Value="10"/>
+    <Setter Property="HorizontalAlignment" Value="Center"/>
+  </Style>
+
+  <!-- Small number boxes, e.g. under the piano. -->
+  <Style Selector="NumericUpDown.small">
+    <Setter Property="MinHeight"                Value="28"/>
+    <Setter Property="Height"                   Value="28"/>
+    <Setter Property="Width"                    Value="108"/>
+    <Setter Property="Padding"                  Value="8,0"/>
+    <Setter Property="FontSize"                 Value="12"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="NumericUpDown.small TextBox">
+    <Setter Property="MinHeight"                Value="0"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+
+  <!-- ── Side panels ────────────────────────────────────────────── -->
+  <Style Selector="Border.card">
+    <Setter Property="Background"   Value="{DynamicResource CardBackground}"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding"      Value="12"/>
+  </Style>
+  <Style Selector="TextBlock.section">
+    <Setter Property="FontSize"   Value="13"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+
+  <!-- Fluent sliders reserve room for tick marks above and below; panels do not need it. -->
+  <Style Selector="Slider.compact">
+    <Setter Property="Margin" Value="0,-10"/>
+  </Style>
+</Styles>

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 3.0.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -297,10 +297,26 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     partial void OnInputModeChanged(bool value) =>
         Report(value ? "Note entry mode" : "Selection mode — press N to enter notes again");
 
-    /// <summary>Arms an accidental for the next note; choosing it again cancels it.</summary>
+    /// <summary>While entering notes: arms an accidental for the next one (choosing it again
+    /// cancels it). In selection mode: changes the selected note straight away.</summary>
     [RelayCommand]
-    private void SetAccidentalOverride(Accidental acc) =>
-        AccidentalOverride = AccidentalOverride == acc ? null : acc;
+    private void SetAccidentalOverride(Accidental acc)
+    {
+        if (InputMode)
+        {
+            AccidentalOverride = AccidentalOverride == acc ? null : acc;
+            return;
+        }
+        if (Editor is null || FindSelected() is not { } sel || sel.Note.Pitch is not { } pitch)
+        {
+            Report("Select a note first");
+            return;
+        }
+        var changed = new Pitch(pitch.Name, acc, pitch.Octave);
+        if (changed.MidiNumber is < 0 or > MaxMidi) { Report("That is outside the playable range"); return; }
+        Editor.SetPitches(SelectedStaffId, sel.Measure.Number, sel.Note.Id, changed, sel.Note.ChordNotes.ToList());
+        _ = _playback.PreviewNoteAsync(changed);
+    }
 
     partial void OnAccidentalOverrideChanged(Accidental? value)
     {
@@ -356,15 +372,10 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     /// </summary>
     public void EnterNoteByName(NoteName name)
     {
-        if (Editor is null || CurrentStaff is not { } staff) return;
-        if (!InputMode) { Report("Selection mode — press N to enter notes"); return; }
-        if (staff.GetMeasure(SelectedMeasure) is not { } measure) return;
-
-        int index = FindSelected() is { } sel ? sel.Measure.Notes.IndexOf(sel.Note) + 1
-            : Math.Min(_caretIndex ?? measure.Notes.Count, measure.Notes.Count);
+        if (Caret() is not var (staff, measure, index)) return;
 
         var clef = ScorePostProcessor.ClefAt(staff, measure.Number);
-        var key  = ScorePostProcessor.KeyAt(Editor.Score, staff, measure.Number);
+        var key  = ScorePostProcessor.KeyAt(Editor!.Score, staff, measure.Number);
         var before = measure.Notes.Take(index).LastOrDefault(n => n.Pitch is not null)
             ?? InOrder(staff).LastOrDefault(n => n.Measure.Number < measure.Number && n.Note.Pitch is not null).Note;
 
@@ -374,8 +385,53 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             onlyIntoEmptyMeasure: false);
     }
 
-    /// <summary>Places the armed duration at an index, or explains why it cannot.</summary>
-    private void Enter(Staff staff, Measure measure, int index, Pitch written, bool onlyIntoEmptyMeasure)
+    /// <summary>Where the next typed or played note goes, or null (with a message) when
+    /// notes cannot be entered right now.</summary>
+    private (Staff Staff, Measure Measure, int Index)? Caret()
+    {
+        if (Editor is null || CurrentStaff is not { } staff) return null;
+        if (!InputMode) { Report("Selection mode — press N to enter notes"); return null; }
+        if (staff.GetMeasure(SelectedMeasure) is not { } measure) return null;
+        int index = FindSelected() is { } sel ? sel.Measure.Notes.IndexOf(sel.Note) + 1
+            : Math.Min(_caretIndex ?? measure.Notes.Count, measure.Notes.Count);
+        return (staff, measure, index);
+    }
+
+    /// <summary>
+    /// Piano-key entry: writes exactly the key that was pressed at the caret, or adds it to
+    /// the selected note's chord. Returns false when nothing was written, so the caller can
+    /// still let the key sound.
+    /// </summary>
+    public bool EnterPitch(Pitch key, bool asChord)
+    {
+        if (Caret() is not var (staff, measure, index)) return false;
+        AccidentalOverride = null; // the key already says which pitch it is
+        var pitch = SpellInKey(key.MidiNumber, ScorePostProcessor.KeyAt(Editor!.Score, staff, measure.Number));
+        return asChord && FindSelected() is { Note.IsRest: false }
+            ? AddChordTone(pitch)
+            : Enter(staff, measure, index, pitch, onlyIntoEmptyMeasure: false);
+    }
+
+    /// <summary>Names a piano key the way the key signature would: the scale's own note if it
+    /// has one there, otherwise a sharp in sharp keys and a flat in flat keys.</summary>
+    private static Pitch SpellInKey(int midi, KeySignature key)
+    {
+        var accidentals = key.Fifths < 0
+            ? new[] { Accidental.Natural, Accidental.Flat } : [Accidental.Natural, Accidental.Sharp];
+        var spellings =
+            from name in Enum.GetValues<NoteName>()
+            from accidental in accidentals
+            from octave in Enumerable.Range(midi / 12 - 2, 3)
+            let pitch = new Pitch(name, accidental, octave)
+            where pitch.MidiNumber == midi
+            select pitch;
+        return spellings.OrderByDescending(p => InKey(new Pitch(p.Name, Accidental.Natural, p.Octave), key) == p)
+            .ThenBy(p => p.Accidental != Accidental.Natural).First();
+    }
+
+    /// <summary>Places the armed duration at an index, or explains why it cannot.
+    /// Returns true if something was written.</summary>
+    private bool Enter(Staff staff, Measure measure, int index, Pitch written, bool onlyIntoEmptyMeasure)
     {
         int needed = SelectedDuration.Ticks;
 
@@ -384,7 +440,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             if (index < measure.Notes.Count)
             {
                 Report($"Measure {measure.Number} has no room for this duration");
-                return;
+                return false;
             }
             // At the end of a full measure: carry on in the next one.
             int next = measure.Number + 1;
@@ -393,7 +449,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
                 if (needed > following.RemainingTicks || (onlyIntoEmptyMeasure && following.Notes.Count > 0))
                 {
                     Report($"Measure {measure.Number} is full");
-                    return;
+                    return false;
                 }
             }
             else if (needed <= measure.TimeSignature.TicksPerMeasure) Editor!.AddMeasures(measure.Number, 1);
@@ -401,7 +457,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             if (staff.GetMeasure(next) is not { } target || needed > target.RemainingTicks)
             {
                 Report($"This duration does not fit in a {measure.TimeSignature} measure");
-                return;
+                return false;
             }
             (measure, index) = (target, 0);
         }
@@ -411,13 +467,14 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
         if (note.Pitch is { MidiNumber: < 0 or > MaxMidi })
         {
             Report("That is outside the playable range");
-            return;
+            return false;
         }
 
         Editor!.InsertNote(staff.Id, measure.Number, index, note);
         SetSelection(staff.Id, measure.Number, note.Id);
         DisarmPlayback();
         if (note.Pitch is { } entered) _ = _playback.PreviewNoteAsync(entered); // audible feedback
+        return true;
     }
 
     /// <summary>
@@ -432,13 +489,14 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
         AddChordTone(ApplyAccidental(InKey(NearestPitch(name, root), key)));
     }
 
-    private void AddChordTone(Pitch pitch)
+    private bool AddChordTone(Pitch pitch)
     {
-        if (FindSelected() is not { } sel || sel.Note.Pitch is not { } root) return;
-        if (sel.Note.ChordNotes.Append(root).Any(p => p.MidiNumber == pitch.MidiNumber)) return; // already there
-        if (pitch.MidiNumber is < 0 or > MaxMidi) { Report("That is outside the playable range"); return; }
+        if (FindSelected() is not { } sel || sel.Note.Pitch is not { } root) return false;
+        if (sel.Note.ChordNotes.Append(root).Any(p => p.MidiNumber == pitch.MidiNumber)) return false; // already there
+        if (pitch.MidiNumber is < 0 or > MaxMidi) { Report("That is outside the playable range"); return false; }
         Editor!.AddChordPitch(SelectedStaffId, sel.Measure.Number, sel.Note.Id, pitch);
         _ = _playback.PreviewNoteAsync(pitch);
+        return true;
     }
 
     /// <summary>Uses up the armed accidental, if any.</summary>
@@ -556,6 +614,18 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             new Dynamic { Level = level, TickOffset = FindSelected()?.Note.TickOffset ?? 0 });
     }
 
+    /// <summary>Adds a crescendo or diminuendo from the selected note (or the start of the
+    /// current measure) to the end of that measure.</summary>
+    [RelayCommand]
+    private void AddHairpin(HairpinType type)
+    {
+        if (Editor is null || CurrentStaff is not { } staff || staff.GetMeasure(SelectedMeasure) is not { } measure) return;
+        Editor.AddHairpin(staff.Id, measure.Number, new Hairpin
+        {
+            Type = type, StartTick = FindSelected()?.Note.TickOffset ?? 0, EndTick = measure.TimeSignature.TicksPerMeasure
+        });
+    }
+
     // ── Score structure (acts at the selected measure) ────────────────
     // Parameters are strings where XAML supplies them: a plain CommandParameter="4" is a
     // string, and a RelayCommand<int> would throw on it.
@@ -566,7 +636,37 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     {
         if (Editor is null || !int.TryParse(countText, out int count) || count < 1) return;
         Editor.AddMeasures(Editor.Score.TotalMeasures, count);
+        MeasureRevealed?.Invoke(this, Editor.Score.TotalMeasures);
         Report($"Added {count} measure(s)");
+    }
+
+    /// <summary>Raised when a measure the user just created should be scrolled into view.</summary>
+    public event EventHandler<int>? MeasureRevealed;
+
+    /// <summary>Adds a new line of music under the last one, as many measures long.</summary>
+    [RelayCommand]
+    private void AddLine()
+    {
+        if (Editor is null) return;
+        int last = Editor.Score.TotalMeasures;
+        var line = LayoutResult?.Pages.LastOrDefault()?.Systems.LastOrDefault();
+        int count = line is null ? DefaultLineMeasures : line.LastMeasure - line.FirstMeasure + 1;
+        Editor.AddMeasures(last, count, onNewLine: true);
+        MeasureRevealed?.Invoke(this, last + 1);
+        Report($"Added a new line: measures {last + 1} to {last + count}");
+    }
+
+    private const int DefaultLineMeasures = 4;
+
+    /// <summary>Starts a new line at the current measure, or joins it to the line above again.</summary>
+    [RelayCommand]
+    private void ToggleLineBreak()
+    {
+        if (Editor is null || CurrentStaff?.GetMeasure(SelectedMeasure) is not { } measure) return;
+        if (measure.Number <= 1) { Report("Measure 1 already starts the first line"); return; }
+        bool on = !measure.StartsNewLine;
+        Editor.SetLineBreak(measure.Number, on);
+        Report(on ? $"Measure {measure.Number} now starts a new line" : $"Line break removed at measure {measure.Number}");
     }
 
     [RelayCommand]

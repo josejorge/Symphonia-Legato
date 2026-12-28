@@ -262,3 +262,20 @@ detach on `Closed`. File: `src/Apps/SymphoniaLegato.Desktop/Views/*Window.axaml.
 [Internal] **Android startup crash** — Symptom: `EnScoreRepository` cannot be created. Root
 cause: `MusicXmlExporter` was not registered. Fix: register it (not verified on a device).
 File: `src/Apps/SymphoniaLegato.Android/App.axaml.cs`.
+
+[Internal] **Metronome panel was silent** — Symptom: the beat number moved, no sound. Root cause:
+`MetronomeViewModel.OnBeat` only updated the display. Fix: it plays `IPlaybackEngine.PlayClickAsync`
+from the timer thread. File: `ViewModels/MetronomeViewModel.cs`.
+
+[External] **First MIDI note nearly inaudible** — Symptom: the first click or note measured about 5% of
+normal volume. Root cause: Windows' GS Wavetable Synth starts its audio stream on the first note and
+fades it in; opening the device early does not help. Workaround: play one velocity-1 note when the
+device opens. File: `SymphoniaLegato.PlaybackEngine/MidiPlaybackEngine.cs` (`WakeDevice`).
+
+[Internal] **Light theme left controls dark** — Symptom: grey text boxes and lists with white text. Root
+cause: `App.SetTheme` swapped our colours but not Avalonia's `RequestedThemeVariant`. Fix: set both.
+File: `App.axaml.cs`.
+
+[Internal] **Unreadable text on coloured buttons** — Symptom: dark text on blue. Root cause: a blanket
+`TextBlock` foreground style overrode the button's own colour. Fix: colour is set on the window and
+inherited. Do not reintroduce a global `TextBlock` or `RadioButton` colour. File: `Themes/*.axaml`.

@@ -4,8 +4,8 @@ Description: XAML layout for the per-staff mixer panel.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 2.0.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,67 +13,43 @@ Version: 1.0.0
              x:Class="SymphoniaLegato.Desktop.Views.MixerView"
              x:DataType="vm:MixerViewModel">
 
-  <DockPanel>
-    <TextBlock DockPanel.Dock="Top"
-               Text="Mixer"
-               FontSize="12" FontWeight="SemiBold"
-               Margin="8,8,8,4"
-               Foreground="{DynamicResource ForegroundColor}"/>
+  <ScrollViewer>
+    <ItemsControl ItemsSource="{Binding Channels}" Margin="14,6,14,14">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="10"/>
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:MixerChannelViewModel">
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="section" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-      <ItemsControl ItemsSource="{Binding Channels}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:MixerChannelViewModel">
-            <Border Margin="4,2" Padding="6"
-                    CornerRadius="4"
-                    Background="{DynamicResource CardBackground}">
-              <StackPanel Spacing="4">
-                <TextBlock Text="{Binding Name}"
-                           FontSize="11" FontWeight="Medium"
-                           Foreground="{DynamicResource ForegroundColor}"/>
-
-                <!-- Volume -->
-                <Grid ColumnDefinitions="36,*,30">
-                  <TextBlock Grid.Column="0" Text="Vol" FontSize="10"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ForegroundDimColor}"/>
-                  <Slider Grid.Column="1" Minimum="0" Maximum="127"
-                          Value="{Binding Volume}" VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Volume}"
-                             FontSize="10" TextAlignment="Right"
-                             Foreground="{DynamicResource ForegroundDimColor}"
-                             VerticalAlignment="Center"/>
+                <Grid ColumnDefinitions="54,*,34">
+                  <TextBlock Classes="caption" Text="Volume" VerticalAlignment="Center"/>
+                  <Slider Grid.Column="1" Classes="compact" Minimum="0" Maximum="127"
+                          Value="{Binding Volume}" AutomationProperties.Name="Volume"/>
+                  <TextBlock Grid.Column="2" Classes="caption" Text="{Binding Volume}"
+                             TextAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
-
-                <!-- Pan -->
-                <Grid ColumnDefinitions="36,*,30">
-                  <TextBlock Grid.Column="0" Text="Pan" FontSize="10"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ForegroundDimColor}"/>
-                  <Slider Grid.Column="1" Minimum="0" Maximum="127"
-                          Value="{Binding Pan}" VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Pan}"
-                             FontSize="10" TextAlignment="Right"
-                             Foreground="{DynamicResource ForegroundDimColor}"
-                             VerticalAlignment="Center"/>
+                <Grid ColumnDefinitions="54,*,34">
+                  <TextBlock Classes="caption" Text="Balance" VerticalAlignment="Center"/>
+                  <Slider Grid.Column="1" Classes="compact" Minimum="0" Maximum="127"
+                          Value="{Binding Pan}" AutomationProperties.Name="Balance"/>
+                  <TextBlock Grid.Column="2" Classes="caption" Text="{Binding PanLabel}"
+                             TextAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
-
-                <!-- Mute / Solo -->
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <ToggleButton IsChecked="{Binding IsMuted}"
-                                Content="M" Width="28" Height="22"
-                                FontSize="10"
-                                ToolTip.Tip="Mute"/>
-                  <ToggleButton IsChecked="{Binding IsSolo}"
-                                Content="S" Width="28" Height="22"
-                                FontSize="10"
-                                ToolTip.Tip="Solo"/>
-                </StackPanel>
-              </StackPanel>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </ScrollViewer>
-  </DockPanel>
+              <Grid ColumnDefinitions="*,8,*">
+                <ToggleButton Classes="tool wide" Content="Mute" IsChecked="{Binding IsMuted}"
+                              ToolTip.Tip="Silence this staff"/>
+                <ToggleButton Grid.Column="2" Classes="tool wide" Content="Solo" IsChecked="{Binding IsSolo}"
+                              ToolTip.Tip="Hear only the staves marked Solo"/>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </ScrollViewer>
 </UserControl>

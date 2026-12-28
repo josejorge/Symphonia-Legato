@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.1.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Interfaces;
@@ -185,7 +185,10 @@ public sealed class LayoutEngine : ILayoutEngine
         foreach (int number in numbers)
         {
             double w = MeasureWidth(score, contexts, spacing, number, current.Count == 0);
-            if (current.Count > 0 && width + w > usableWidth)
+            // A line ends when it is full, or where the user asked for a new one.
+            bool forced = score.Parts.SelectMany(p => p.Staves)
+                .Any(s => contexts[(s.Id, number)].Source?.StartsNewLine == true);
+            if (current.Count > 0 && (forced || width + w > usableWidth))
             {
                 systems.Add(current);
                 current = [];

@@ -4,8 +4,8 @@ Description: XAML layout for the About dialog window.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.1.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,13 +13,13 @@ Version: 1.0.0
         x:Class="SymphoniaLegato.Desktop.Views.AboutWindow"
         x:DataType="vm:AboutViewModel"
         Title="About Symphonia Legato"
-        Width="480" Height="380"
+        Width="480" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource SurfaceBackground}"
         ShowInTaskbar="False">
 
-  <Grid RowDefinitions="Auto,*,Auto" Margin="32">
+  <Grid RowDefinitions="Auto,Auto,Auto" Margin="32">
 
     <!-- Header: logo area + name -->
     <StackPanel Grid.Row="0" HorizontalAlignment="Center" Spacing="8">
@@ -91,7 +91,7 @@ Version: 1.0.0
             Width="100"
             Margin="0,16,0,0"
             Background="{DynamicResource AccentColor}"
-            Foreground="White"
+            Foreground="{DynamicResource AccentForeground}"
             CornerRadius="4"/>
   </Grid>
 </Window>

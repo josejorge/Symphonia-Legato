@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.1.0
 
 using System.Globalization;
 using System.IO.Compression;
@@ -94,7 +94,11 @@ public sealed class MusicXmlImporter : IScoreImporter
             Arranger  = Creator("arranger"),
             Copyright = id?.Element("rights")?.Value ?? string.Empty
         };
-        bool legacy = id?.Element("encoding")?.Element("software")?.Value == LegacySoftwareName;
+        string? software = id?.Element("encoding")?.Element("software")?.Value;
+        bool legacy = software == LegacySoftwareName;
+        // Other programs mark every line of *their* page as a break; obeying that on our page
+        // size would leave stubby lines, so only our own files keep theirs.
+        bool keepLineBreaks = software == MusicXmlExporter.SoftwareName;
         var losses = new Losses();
 
         foreach (var info in root.Element("part-list")?.Elements("score-part") ?? [])
@@ -128,7 +132,7 @@ public sealed class MusicXmlImporter : IScoreImporter
                 part.Staves[0].LinkedStaffId = part.Staves[1].Id;
                 part.Staves[1].LinkedStaffId = part.Staves[0].Id;
             }
-            new PartReader(score, part, isFirstPart: score.Parts.Count == 0, legacy, losses).Read(partEl);
+            new PartReader(score, part, isFirstPart: score.Parts.Count == 0, legacy, keepLineBreaks, losses).Read(partEl);
             score.Parts.Add(part);
         }
         if (score.Parts.Count == 0) throw new InvalidDataException("The file contains no parts");
@@ -159,7 +163,7 @@ public sealed class MusicXmlImporter : IScoreImporter
     }
 
     /// <summary>Reads one part, carrying state from measure to measure.</summary>
-    private sealed class PartReader(Score score, Part part, bool isFirstPart, bool legacy, Losses losses)
+    private sealed class PartReader(Score score, Part part, bool isFirstPart, bool legacy, bool keepLineBreaks, Losses losses)
     {
         private int _divisions = 1;
         private TimeSignature _time = TimeSignature.Common;
@@ -184,6 +188,8 @@ public sealed class MusicXmlImporter : IScoreImporter
             {
                 Number = number, TimeSignature = _time, IsPickup = (string?)measureEl.Attribute("implicit") == "yes"
             }).ToList();
+            if (keepLineBreaks && (string?)measureEl.Element("print")?.Attribute("new-system") == "yes")
+                foreach (var m in measures) m.StartsNewLine = true;
             foreach (var (staff, clef) in _pendingClefs) measures[staff].ClefChange = clef;
             _pendingClefs.Clear();
             for (int s = 0; s < measures.Count; s++) part.Staves[s].Measures.Add(measures[s]);

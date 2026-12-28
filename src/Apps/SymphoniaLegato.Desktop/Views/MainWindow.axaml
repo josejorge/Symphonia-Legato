@@ -5,18 +5,20 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.5.0
+Version: 2.0.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SymphoniaLegato.Desktop.ViewModels"
         xmlns:views="using:SymphoniaLegato.Desktop.Views"
+        xmlns:controls="using:SymphoniaLegato.Desktop.Controls"
         xmlns:models="using:SymphoniaLegato.Core.Models"
         xmlns:svc="using:SymphoniaLegato.Desktop.Services"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         x:Class="SymphoniaLegato.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Title}"
+        Icon="/Assets/symphonia.ico"
         Width="1400" Height="900"
         MinWidth="900" MinHeight="600"
         Background="{DynamicResource SurfaceBackground}">
@@ -103,6 +105,8 @@ Version: 1.5.0
       </MenuItem>
 
       <MenuItem Header="_Score">
+        <MenuItem Header="Add New _Line" Command="{Binding ScoreEditor.AddLineCommand}" InputGesture="Ctrl+Enter"/>
+        <MenuItem Header="Start or Join Line at Current Measure" Command="{Binding ScoreEditor.ToggleLineBreakCommand}"/>
         <MenuItem Header="Add _Measures">
           <MenuItem Header="Add 1 at the end"  Command="{Binding ScoreEditor.AddMeasuresCommand}" CommandParameter="1"/>
           <MenuItem Header="Add 4 at the end"  Command="{Binding ScoreEditor.AddMeasuresCommand}" CommandParameter="4"/>
@@ -200,78 +204,79 @@ Version: 1.5.0
       </MenuItem>
     </Menu>
 
-    <!-- Toolbar -->
+    <!-- Toolbar: groups wrap onto a second row when the window is narrow -->
     <Border DockPanel.Dock="Top"
             Background="{DynamicResource ToolbarBackground}"
             BorderThickness="0,0,0,1"
-            BorderBrush="{DynamicResource BorderBrush}"
-            Height="44">
-      <StackPanel Orientation="Horizontal" Spacing="4" Margin="8,0">
+            BorderBrush="{DynamicResource BorderBrush}">
+      <WrapPanel Margin="4,2">
 
-        <!-- File ops -->
-        <Button Command="{Binding NewScoreCommand}" ToolTip.Tip="New Score (Ctrl+N)"
-                Classes="toolbar-btn" Content="&#x2B;"
-                AutomationProperties.Name="New score"/>
-        <Button Command="{Binding OpenCommand}"     ToolTip.Tip="Open (Ctrl+O)"
-                Classes="toolbar-btn" Content="&#x1F4C2;"
-                AutomationProperties.Name="Open score"/>
-        <Button Command="{Binding SaveCommand}"     ToolTip.Tip="Save (Ctrl+S)"
-                Classes="toolbar-btn" Content="&#x1F4BE;"
-                AutomationProperties.Name="Save score"/>
-        <Separator Width="1" Margin="4,6" Background="{DynamicResource BorderBrush}"/>
+        <Border Classes="group">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button Classes="tool" ToolTip.Tip="New score (Ctrl+N)" AutomationProperties.Name="New score" Command="{Binding NewScoreCommand}">
+            <controls:SymbolIcon Symbol="New"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Open (Ctrl+O)" AutomationProperties.Name="Open score" Command="{Binding OpenCommand}">
+            <controls:SymbolIcon Symbol="Open"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Save (Ctrl+S)" AutomationProperties.Name="Save score" Command="{Binding SaveCommand}">
+            <controls:SymbolIcon Symbol="Save"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo" Command="{Binding UndoCommand}">
+            <controls:SymbolIcon Symbol="Undo"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo" Command="{Binding RedoCommand}">
+            <controls:SymbolIcon Symbol="Redo"/>
+          </Button>
+          </StackPanel>
+        </Border>
+        <Border Classes="group">
+          <views:PlaybackControlsView DataContext="{Binding PlaybackVm}"/>
+        </Border>
+        <Border Classes="group">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button Classes="tool" ToolTip.Tip="Zoom out (Ctrl+-)" AutomationProperties.Name="Zoom out" Command="{Binding ZoomOutCommand}">
+            <controls:SymbolIcon Symbol="Minus"/>
+          </Button>
+            <TextBlock Text="{Binding Zoom, StringFormat='{}{0:P0}'}" FontSize="12"
+                       VerticalAlignment="Center" Width="46" TextAlignment="Center"
+                       AutomationProperties.Name="Current zoom level"/>
+          <Button Classes="tool" ToolTip.Tip="Zoom in (Ctrl+=)" AutomationProperties.Name="Zoom in" Command="{Binding ZoomInCommand}">
+            <controls:SymbolIcon Symbol="Plus"/>
+          </Button>
+          </StackPanel>
+        </Border>
+        <Border Classes="group">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+          <ToggleButton Classes="tool" ToolTip.Tip="Piano keyboard" AutomationProperties.Name="Toggle piano keyboard" IsChecked="{Binding ShowPianoKeyboard}">
+            <controls:SymbolIcon Symbol="Piano"/>
+          </ToggleButton>
+          <ToggleButton Classes="tool" ToolTip.Tip="Mixer" AutomationProperties.Name="Toggle mixer" IsChecked="{Binding ShowMixer}">
+            <controls:SymbolIcon Symbol="Mixer"/>
+          </ToggleButton>
+          <ToggleButton Classes="tool" ToolTip.Tip="Metronome (Ctrl+Shift+M)" AutomationProperties.Name="Toggle metronome" IsChecked="{Binding ShowMetronome}">
+            <controls:SymbolIcon Symbol="Metronome"/>
+          </ToggleButton>
+          <ToggleButton Classes="tool" ToolTip.Tip="Version history (Ctrl+Shift+G)" AutomationProperties.Name="Toggle git history panel" IsChecked="{Binding ShowGitHistory}">
+            <controls:SymbolIcon Symbol="History"/>
+          </ToggleButton>
+          <ToggleButton Classes="tool" ToolTip.Tip="AI assistant (Ctrl+Shift+A)" AutomationProperties.Name="Toggle AI assistant" IsChecked="{Binding ShowAIAssistant}">
+            <controls:SymbolIcon Symbol="Assistant"/>
+          </ToggleButton>
+          <Button Classes="tool" ToolTip.Tip="Next theme: dark, light, high contrast" AutomationProperties.Name="Cycle theme" Command="{Binding CycleThemeCommand}">
+            <controls:SymbolIcon Symbol="Theme"/>
+          </Button>
+          </StackPanel>
+        </Border>
+      </WrapPanel>
+    </Border>
 
-        <!-- Undo/Redo -->
-        <Button Command="{Binding UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)"
-                Classes="toolbar-btn" Content="&#x21B6;"
-                AutomationProperties.Name="Undo"/>
-        <Button Command="{Binding RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)"
-                Classes="toolbar-btn" Content="&#x21B7;"
-                AutomationProperties.Name="Redo"/>
-        <Separator Width="1" Margin="4,6" Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Playback -->
-        <views:PlaybackControlsView DataContext="{Binding PlaybackVm}"/>
-        <Separator Width="1" Margin="4,6" Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Zoom -->
-        <Button Command="{Binding ZoomOutCommand}"   ToolTip.Tip="Zoom Out"
-                Classes="toolbar-btn" Content="&#x2212;"
-                AutomationProperties.Name="Zoom out"/>
-        <TextBlock Text="{Binding Zoom, StringFormat='{}{0:P0}'}"
-                   VerticalAlignment="Center" Width="50" TextAlignment="Center"
-                   Foreground="{DynamicResource ForegroundColor}"
-                   AutomationProperties.Name="Current zoom level"/>
-        <Button Command="{Binding ZoomInCommand}"    ToolTip.Tip="Zoom In"
-                Classes="toolbar-btn" Content="&#x2B;"
-                AutomationProperties.Name="Zoom in"/>
-        <Separator Width="1" Margin="4,6" Background="{DynamicResource BorderBrush}"/>
-
-        <!-- View toggles -->
-        <ToggleButton IsChecked="{Binding ShowPianoKeyboard}"
-                      ToolTip.Tip="Toggle Piano Keyboard"
-                      Classes="toolbar-btn" Content="&#x1F3B9;" Margin="0"
-                      AutomationProperties.Name="Toggle piano keyboard"/>
-        <ToggleButton IsChecked="{Binding ShowMixer}"
-                      ToolTip.Tip="Toggle Mixer"
-                      Classes="toolbar-btn" Content="&#x1F39A;" Margin="0"
-                      AutomationProperties.Name="Toggle mixer"/>
-        <ToggleButton IsChecked="{Binding ShowGitHistory}"
-                      ToolTip.Tip="Toggle Git History (Ctrl+Shift+G)"
-                      Classes="toolbar-btn" Content="&#x23F3;" Margin="0"
-                      AutomationProperties.Name="Toggle git history panel"/>
-        <ToggleButton IsChecked="{Binding ShowMetronome}"
-                      ToolTip.Tip="Toggle Metronome (Ctrl+Shift+M)"
-                      Classes="toolbar-btn" Content="&#x1F941;" Margin="0"
-                      AutomationProperties.Name="Toggle metronome"/>
-        <ToggleButton IsChecked="{Binding ShowAIAssistant}"
-                      ToolTip.Tip="Toggle AI Assistant (Ctrl+Shift+A)"
-                      Classes="toolbar-btn" Content="&#x2728;" Margin="0"
-                      AutomationProperties.Name="Toggle AI assistant"/>
-        <Button Command="{Binding CycleThemeCommand}"
-                ToolTip.Tip="Cycle theme: Dark → Light → High Contrast (also in View ▸ Theme)"
-                Classes="toolbar-btn" Content="&#x25D1;" Margin="0"
-                AutomationProperties.Name="Cycle theme"/>
-      </StackPanel>
+    <!-- Note palette: everything that can be put on the sheet -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource PanelBackground}"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource BorderBrush}">
+      <views:NoteInputToolbarView DataContext="{Binding ScoreEditor}"/>
     </Border>
 
     <!-- Status bar -->
@@ -293,71 +298,40 @@ Version: 1.5.0
     </Border>
 
     <!-- Main content -->
-    <Grid RowDefinitions="*,Auto,Auto">
+    <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto">
 
-      <!-- Score editor + optional right panels -->
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+      <views:ScoreEditorView DataContext="{Binding ScoreEditor}"/>
 
-        <views:ScoreEditorView Grid.Column="0"
-                               DataContext="{Binding ScoreEditor}"/>
-
-        <!-- Metronome panel -->
-        <Border Grid.Column="1"
-                IsVisible="{Binding ShowMetronome}"
-                Width="220"
-                Background="{DynamicResource PanelBackground}"
-                BorderThickness="1,0,0,0"
-                BorderBrush="{DynamicResource BorderBrush}">
-          <views:MetronomeView DataContext="{Binding Metronome}"/>
-        </Border>
-
-        <!-- Git History panel -->
-        <Border Grid.Column="2"
-                IsVisible="{Binding ShowGitHistory}"
-                Width="260"
-                Background="{DynamicResource PanelBackground}"
-                BorderThickness="1,0,0,0"
-                BorderBrush="{DynamicResource BorderBrush}">
-          <views:GitHistoryView DataContext="{Binding GitHistory}"/>
-        </Border>
-
-        <!-- Mixer panel -->
-        <Border Grid.Column="3"
-                IsVisible="{Binding ShowMixer}"
-                Width="220"
-                Background="{DynamicResource PanelBackground}"
-                BorderThickness="1,0,0,0"
-                BorderBrush="{DynamicResource BorderBrush}">
-          <views:MixerView DataContext="{Binding MixerVm}"/>
-        </Border>
-
-        <!-- AI Assistant panel -->
-        <Border Grid.Column="4"
-                IsVisible="{Binding ShowAIAssistant}"
-                Width="280"
-                Background="{DynamicResource PanelBackground}"
-                BorderThickness="1,0,0,0"
-                BorderBrush="{DynamicResource BorderBrush}">
-          <views:AIAssistantPanel DataContext="{Binding AIAssistant}"/>
-        </Border>
-      </Grid>
-
-      <!-- Note input toolbar -->
-      <Border Grid.Row="1"
-              Background="{DynamicResource ToolbarBackground}"
-              BorderThickness="0,1,0,0"
-              BorderBrush="{DynamicResource BorderBrush}"
-              Height="40">
-        <views:NoteInputToolbarView DataContext="{Binding ScoreEditor}"/>
+      <!-- Side panel: one at a time, chosen in the toolbar or the View menu -->
+      <Border Grid.Column="1" Width="300"
+              IsVisible="{Binding HasSidePanel}"
+              Background="{DynamicResource PanelBackground}"
+              BorderThickness="1,0,0,0"
+              BorderBrush="{DynamicResource BorderBrush}">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="14,8,6,4">
+            <TextBlock Text="{Binding SidePanelTitle}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Classes="tool" ToolTip.Tip="Close this panel" AutomationProperties.Name="Close side panel"
+                    Command="{Binding CloseSidePanelCommand}">
+              <controls:SymbolIcon Symbol="Close" Width="16" Height="16"/>
+            </Button>
+          </Grid>
+          <Panel>
+            <views:MixerView        DataContext="{Binding MixerVm}"     IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowMixer}"/>
+            <views:MetronomeView    DataContext="{Binding Metronome}"   IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowMetronome}"/>
+            <views:GitHistoryView   DataContext="{Binding GitHistory}"  IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowGitHistory}"/>
+            <views:AIAssistantPanel DataContext="{Binding AIAssistant}" IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ShowAIAssistant}"/>
+          </Panel>
+        </DockPanel>
       </Border>
 
       <!-- Piano keyboard -->
-      <Border Grid.Row="2"
+      <Border Grid.Row="1" Grid.ColumnSpan="2"
               IsVisible="{Binding ShowPianoKeyboard}"
               Background="{DynamicResource PanelBackground}"
               BorderThickness="0,1,0,0"
               BorderBrush="{DynamicResource BorderBrush}"
-              Height="120">
+              Height="138">
         <views:PianoKeyboardView DataContext="{Binding PianoKeyboard}"/>
       </Border>
     </Grid>

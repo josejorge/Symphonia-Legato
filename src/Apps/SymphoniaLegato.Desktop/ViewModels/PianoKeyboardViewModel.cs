@@ -4,12 +4,11 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using SymphoniaLegato.Core.Interfaces;
 using SymphoniaLegato.Core.Models;
 
@@ -68,12 +67,15 @@ public sealed partial class PianoKeyboardViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private async Task PressKeyAsync(PianoKey key)
+    /// <summary>Writes a played key into the score (second argument: add to the chord) and
+    /// returns whether it did. Set by <c>MainWindowViewModel</c>. Writing a note also
+    /// sounds it, so the key itself only sounds when nothing was written.</summary>
+    public Func<Pitch, bool, bool>? WriteNote { get; set; }
+
+    public async Task PlayKeyAsync(PianoKey key, bool asChord = false)
     {
-        key.IsPressed = true;
-        await _engine.PreviewNoteAsync(key.Pitch);
-        key.IsPressed = false;
+        if (WriteNote?.Invoke(key.Pitch, asChord) != true)
+            await _engine.PreviewNoteAsync(key.Pitch);
     }
 
     /// <summary>How long a key stays lit after its note starts.</summary>

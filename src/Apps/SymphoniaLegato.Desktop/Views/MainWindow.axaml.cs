@@ -5,7 +5,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.0.1
 
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -328,6 +328,7 @@ public sealed partial class MainWindow : Window
         Key.N => Run(vm.NewScoreCommand),
         Key.O => Run(vm.OpenCommand),
         Key.S => Run(vm.SaveCommand),
+        Key.Enter when !typing => Run(editor.AddLineCommand),
         // Text boxes have their own undo history.
         Key.Z when !typing => Run(vm.UndoCommand),
         Key.Y when !typing => Run(vm.RedoCommand),

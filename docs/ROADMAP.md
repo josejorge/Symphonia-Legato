@@ -85,3 +85,12 @@
 - [x] Desktop: AI menu (AI → Detect Chords, Suggest Fingering, Harmonise, Analyse, Practice Plan)
 - [x] Desktop: AI toolbar toggle button (✨)
 - [x] 16 new Phase 5 tests — 104 total passing
+
+## Phase 6 — Everyday editing
+
+- [x] Visible note palette, add-line command, piano-key entry, audible metronome, icon (4.1.0)
+- [ ] Change the length of existing notes; move notes by dragging
+- [ ] Select several notes; cut, copy and paste
+- [ ] Repeat signs, double bars and tempo words from the palette
+- [ ] Tuplets
+- [ ] Autosave and crash recovery

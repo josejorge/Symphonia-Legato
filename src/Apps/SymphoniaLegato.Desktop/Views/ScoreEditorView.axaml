@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.0.1
+Version: 1.1.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -21,10 +21,12 @@ Version: 1.0.1
                   VerticalScrollBarVisibility="Auto"
                   Background="{DynamicResource EditorBackground}">
 
-      <controls:ScoreCanvas x:Name="ScoreCanvas"
+      <controls:ScoreCanvas x:Name="ScoreCanvas" HorizontalAlignment="Center"
                             LayoutResult="{Binding LayoutResult}"
                             Zoom="{Binding Zoom}"
                             SelectedNoteId="{Binding SelectedNoteId, Mode=OneWay}"
+                            CurrentMeasure="{Binding SelectedMeasure}"
+                            CurrentStaffId="{Binding SelectedStaffId}"
                             IsEntryMode="{Binding InputMode}"
                             ShowHandColoring="{Binding ShowHandColoring}"
                             PlaybackTick="{Binding PlaybackTick}"

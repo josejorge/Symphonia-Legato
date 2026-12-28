@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -295,7 +295,7 @@ internal sealed class ChangeClefCommand(Guid staffId, int measureNumber, Clef cl
         score.Parts.SelectMany(p => p.Staves).FirstOrDefault(s => s.Id == staffId);
 }
 
-internal sealed class AddMeasuresCommand(int afterMeasure, int count) : IScoreCommand
+internal sealed class AddMeasuresCommand(int afterMeasure, int count, bool onNewLine = false) : IScoreCommand
 {
     public string Description => $"Add {count} measure(s) after measure {afterMeasure}";
 
@@ -309,7 +309,7 @@ internal sealed class AddMeasuresCommand(int afterMeasure, int count) : IScoreCo
                 m.Number += count;
 
             for (int i = 1; i <= count; i++)
-                staff.GetOrAddMeasure(afterMeasure + i, timeSig);
+                staff.GetOrAddMeasure(afterMeasure + i, timeSig).StartsNewLine = onNewLine && i == 1;
         }
     }
 
@@ -330,19 +330,50 @@ internal sealed class AddMeasuresCommand(int afterMeasure, int count) : IScoreCo
     }
 }
 
+/// <summary>Turns the line break before a measure on or off, on every staff.</summary>
+internal sealed class SetLineBreakCommand(int measureNumber, bool startsNewLine) : IScoreCommand
+{
+    private readonly List<Measure> _changed = [];
+
+    public string Description => startsNewLine
+        ? $"Start a new line at measure {measureNumber}" : $"Remove the line break at measure {measureNumber}";
+
+    public void Execute(Score score)
+    {
+        _changed.Clear();
+        _changed.AddRange(score.Parts.SelectMany(p => p.Staves).Select(s => s.GetMeasure(measureNumber))
+            .OfType<Measure>().Where(m => m.StartsNewLine != startsNewLine));
+        foreach (var m in _changed) m.StartsNewLine = startsNewLine;
+    }
+
+    public void Undo(Score score)
+    {
+        foreach (var m in _changed) m.StartsNewLine = !startsNewLine;
+    }
+}
+
 internal sealed class DeleteMeasureCommand(int measureNumber) : IScoreCommand
 {
     private readonly Dictionary<Guid, Measure> _deleted = new();
+    /// <summary>Measures that took over the deleted one's line break, for undo.</summary>
+    private readonly List<Measure> _inheritedBreak = [];
 
     public string Description => $"Delete measure {measureNumber}";
 
     public void Execute(Score score)
     {
+        _inheritedBreak.Clear();
         foreach (var staff in score.Parts.SelectMany(p => p.Staves))
         {
             var m = staff.GetMeasure(measureNumber);
             if (m is not null)
             {
+                // Deleting the first measure of a line must not merge that line into the one above.
+                if (m.StartsNewLine && staff.GetMeasure(measureNumber + 1) is { StartsNewLine: false } next)
+                {
+                    next.StartsNewLine = true;
+                    _inheritedBreak.Add(next);
+                }
                 _deleted[staff.Id] = m;
                 staff.Measures.Remove(m);
             }
@@ -356,6 +387,7 @@ internal sealed class DeleteMeasureCommand(int measureNumber) : IScoreCommand
         foreach (var staff in score.Parts.SelectMany(p => p.Staves))
         {
             if (!_deleted.TryGetValue(staff.Id, out var m)) continue;
+            foreach (var next in _inheritedBreak.Where(staff.Measures.Contains)) next.StartsNewLine = false;
             foreach (var rem in staff.Measures.Where(x => x.Number >= measureNumber))
                 rem.Number++;
             staff.Measures.Add(m);

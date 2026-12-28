@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.0.1
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -75,8 +75,8 @@ public sealed class ScoreToMidiConverter
 
     private const int PercussionChannel = 9;
     private const int MelodicChannels = 15;
-    private const int HighWoodBlock = 76, LowWoodBlock = 77;
-    private const int AccentVelocity = 115, ClickVelocity = 80;
+    internal const int HighWoodBlock = 76, LowWoodBlock = 77;
+    internal const int AccentVelocity = 115, ClickVelocity = 80;
 
     /// <summary>MIDI channel of the n-th staff. Skips percussion; past 15 staves channels
     /// are shared, which is better than dropping those staves.</summary>

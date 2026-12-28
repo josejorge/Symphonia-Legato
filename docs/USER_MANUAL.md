@@ -15,11 +15,20 @@ playback cursor sweep the sheet.
 
 ## Note Entry
 
-1. Select a **duration** from the toolbar at the bottom: whole, half, quarter, eighth, 16th, 32nd.
+1. Select a **note length** in the palette at the top: whole, half, quarter, eighth, 16th, 32nd.
 2. Optionally enable the **dot** button (·) for dotted notes.
 3. Click on a **staff position** to enter the note at that pitch — you'll **hear the
    note** as you enter it.
-4. To enter a **rest**, click the rest toggle (𝄽) first, then click the staff.
+4. To enter a **rest**, click the rest button first, then click the staff.
+
+The **highlighted measure** is where notes typed on the keyboard or played on the piano keys go.
+Click a note to continue after it, or use Alt+Up / Alt+Down to change staff.
+
+### Adding lines and measures
+
+- **New line** (Ctrl+Enter) adds a line of music under the last one.
+- The two buttons beside it insert a measure after the current one, or delete the current one.
+- **Score → Start or Join Line at Current Measure** moves a line break.
 
 Notes **flow automatically across bar lines**: when a measure fills up, the next
 note moves to the following measure, and new measures (and new lines/systems) are
@@ -87,19 +96,21 @@ returns to the top.
 Click **View → Show Mixer** (or the mixer icon on the toolbar) to open the Mixer panel.
 
 Each staff has:
-- **Vol** slider (0–127)
-- **Pan** slider (0=left, 64=center, 127=right)
-- **M** button — mute
-- **S** button — solo
+- **Volume** (0–127)
+- **Balance** (L = left, C = center, R = right)
+- **Mute** — silence this staff
+- **Solo** — hear only the staves marked Solo
 
 ---
 
 ## Piano Keyboard
 
 The virtual keyboard at the bottom of the screen:
-- **Click** a key to preview the note through MIDI.
+- **Click** a key to hear the note and write it in the highlighted measure, with the chosen length.
+- **Shift+click** a key to add it to the selected note's chord.
+- With note entry off (pencil button), keys only sound.
 - Notes played during score playback are **highlighted** in green.
-- Use the **Octave** and **Range** controls to show more of the keyboard.
+- Use **First octave** and **Octaves shown** to show more of the keyboard.
 
 ---
 

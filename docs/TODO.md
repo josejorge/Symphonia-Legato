@@ -15,6 +15,11 @@ and move notable completions into `CHANGELOG.md`.
 - [x] **Duration toolbar doesn't reflect keyboard duration changes.** Fixed
       2026-09-15: added `EnumEqualsConverter`, bound each `RadioButton.IsChecked`
       to `SelectedDuration.Value`.
+- [x] **Reported 2026-12-28, fixed in 4.1.0:** silent metronome, piano keys not writing notes, no
+      visible note palette, no way to add a line, unreadable side panels, no application icon.
+- [ ] Change the length of an existing note (today: delete it and enter it again).
+- [ ] Buttons for repeat signs, double bars and tempo words (drawn and saved, but no way to add them).
+- [ ] Delete a single dynamic, hairpin or slur other than with Undo.
 - [ ] **No tuplets** in the model, entry or playback. (Ties: done 2026-12-28.)
 - [x] **Overlapping/chord NoteOff timing** — fixed 2026-12-28: events get absolute times and
       are sorted before being written.

@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.0.1
 
 using Avalonia.Data.Converters;
 using System.Globalization;
@@ -14,7 +14,7 @@ namespace SymphoniaLegato.Desktop.Converters;
 public sealed class BoolToStartStopConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is true ? "■ Stop" : "▶ Start";
+        value is true ? "Stop" : "Start";
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         throw new NotSupportedException();

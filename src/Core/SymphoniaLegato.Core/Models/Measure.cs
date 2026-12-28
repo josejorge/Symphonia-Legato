@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -38,6 +38,10 @@ public sealed class Measure
     public BarlineType EndBarline { get; set; } = BarlineType.Single;
 
     public bool IsPickup { get; set; }
+
+    /// <summary>The user asked for a new line (system) of music to begin here. Every staff
+    /// carries the same value; lines also still wrap on their own when they are full.</summary>
+    public bool StartsNewLine { get; set; }
     public int RepeatCount { get; set; } = 1;
 
     /// <summary>Total ticks currently occupied by notes/rests.</summary>

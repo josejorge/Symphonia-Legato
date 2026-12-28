@@ -4,8 +4,8 @@ Description: XAML layout for the AI Assistant sidebar panel.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 2.0.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,116 +13,52 @@ Version: 1.0.0
              x:Class="SymphoniaLegato.Desktop.Views.AIAssistantPanel"
              x:DataType="vm:AIAssistantViewModel">
 
-  <ScrollViewer>
-    <StackPanel Spacing="10" Margin="10">
+  <DockPanel>
+    <ProgressBar DockPanel.Dock="Top" IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" MinWidth="0"/>
+    <ScrollViewer>
+      <StackPanel Spacing="12" Margin="14,6,14,14">
 
-      <!-- Header -->
-      <TextBlock Text="AI Assistant"
-                 FontWeight="Bold" FontSize="14"
-                 Foreground="{DynamicResource ForegroundColor}"/>
+        <!-- Works without a key or a connection -->
+        <Border Classes="card">
+          <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="Works offline"/>
+          <Button Classes="tool wide" Content="Detect chords" Command="{Binding DetectChordsCommand}"
+                  AutomationProperties.Name="Detect chords (offline)"/>
+          <SelectableTextBlock Text="{Binding ChordSummary}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding ChordSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <Button Classes="tool wide" Content="Suggest fingering" Command="{Binding SuggestFingeringCommand}"
+                  AutomationProperties.Name="Suggest fingering (offline)"/>
+          <SelectableTextBlock Text="{Binding FingeringSummary}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding FingeringSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          </StackPanel>
+        </Border>
 
-      <!-- API Key -->
-      <StackPanel Spacing="4">
-        <TextBlock Text="Claude API Key"
-                   FontSize="11" Opacity="0.7"
-                   Foreground="{DynamicResource ForegroundColor}"/>
-        <TextBox Watermark="sk-ant-..."
-                 Text="{Binding ApiKey}"
-                 PasswordChar="•"
-                 FontFamily="Consolas,Monospace"
-                 FontSize="11"
-                 AutomationProperties.Name="Claude API key input"/>
-        <TextBlock Text="{Binding StatusMessage}"
-                   FontSize="11" Opacity="0.8"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource AccentColor}"/>
+        <!-- Needs an API key -->
+        <Border Classes="card">
+          <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="Online, with Claude"/>
+          <TextBlock Classes="caption" Text="API key (kept only until you close the app)" TextWrapping="Wrap"/>
+          <TextBox Watermark="sk-ant-..." Text="{Binding ApiKey}" PasswordChar="•"
+                   AutomationProperties.Name="Claude API key input"/>
+          <TextBlock Classes="caption" Text="{Binding StatusMessage}" TextWrapping="Wrap"/>
+          <Button Classes="tool wide" Content="Harmonise melody" Command="{Binding GetHarmonisationCommand}"
+                  IsEnabled="{Binding IsConfigured}"
+                  AutomationProperties.Name="Get harmonisation suggestions from Claude"/>
+          <SelectableTextBlock Text="{Binding HarmonisationText}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding HarmonisationText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <Button Classes="tool wide" Content="Analyse score" Command="{Binding GetAnalysisCommand}"
+                  IsEnabled="{Binding IsConfigured}"
+                  AutomationProperties.Name="Analyse score with Claude"/>
+          <SelectableTextBlock Text="{Binding AnalysisText}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding AnalysisText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <Button Classes="tool wide" Content="Practice plan" Command="{Binding GetPracticeCommand}"
+                  IsEnabled="{Binding IsConfigured}"
+                  AutomationProperties.Name="Get practice recommendations from Claude"/>
+          <SelectableTextBlock Text="{Binding PracticeText}" FontSize="12" TextWrapping="Wrap"
+                     IsVisible="{Binding PracticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          </StackPanel>
+        </Border>
       </StackPanel>
-
-      <Separator/>
-
-      <!-- Offline Analysis -->
-      <TextBlock Text="Offline Analysis"
-                 FontWeight="SemiBold" FontSize="12"
-                 Foreground="{DynamicResource ForegroundColor}"/>
-
-      <StackPanel Spacing="6">
-        <Button Content="Detect Chords"
-                Command="{Binding DetectChordsCommand}"
-                HorizontalAlignment="Stretch"
-                AutomationProperties.Name="Detect chords (offline)"/>
-
-        <TextBlock Text="{Binding ChordSummary}"
-                   FontSize="11" TextWrapping="Wrap"
-                   FontFamily="Consolas,Monospace"
-                   Foreground="{DynamicResource ForegroundColor}"
-                   IsVisible="{Binding ChordSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-      </StackPanel>
-
-      <StackPanel Spacing="6">
-        <Button Content="Suggest Fingering"
-                Command="{Binding SuggestFingeringCommand}"
-                HorizontalAlignment="Stretch"
-                AutomationProperties.Name="Suggest fingering (offline)"/>
-
-        <TextBlock Text="{Binding FingeringSummary}"
-                   FontSize="11" TextWrapping="Wrap"
-                   FontFamily="Consolas,Monospace"
-                   Foreground="{DynamicResource ForegroundColor}"
-                   IsVisible="{Binding FingeringSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-      </StackPanel>
-
-      <Separator/>
-
-      <!-- AI-Powered (Claude) -->
-      <TextBlock Text="AI-Powered (Claude)"
-                 FontWeight="SemiBold" FontSize="12"
-                 Foreground="{DynamicResource ForegroundColor}"/>
-
-      <StackPanel Spacing="6">
-        <Button Content="Harmonise Melody"
-                Command="{Binding GetHarmonisationCommand}"
-                IsEnabled="{Binding IsConfigured}"
-                HorizontalAlignment="Stretch"
-                AutomationProperties.Name="Get harmonisation suggestions from Claude"/>
-
-        <TextBlock Text="{Binding HarmonisationText}"
-                   FontSize="11" TextWrapping="Wrap"
-                   FontFamily="Consolas,Monospace"
-                   Foreground="{DynamicResource ForegroundColor}"
-                   IsVisible="{Binding HarmonisationText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-      </StackPanel>
-
-      <StackPanel Spacing="6">
-        <Button Content="Analyse Score"
-                Command="{Binding GetAnalysisCommand}"
-                IsEnabled="{Binding IsConfigured}"
-                HorizontalAlignment="Stretch"
-                AutomationProperties.Name="Analyse score with Claude"/>
-
-        <TextBlock Text="{Binding AnalysisText}"
-                   FontSize="11" TextWrapping="Wrap"
-                   Foreground="{DynamicResource ForegroundColor}"
-                   IsVisible="{Binding AnalysisText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-      </StackPanel>
-
-      <StackPanel Spacing="6">
-        <Button Content="Practice Plan"
-                Command="{Binding GetPracticeCommand}"
-                IsEnabled="{Binding IsConfigured}"
-                HorizontalAlignment="Stretch"
-                AutomationProperties.Name="Get practice recommendations from Claude"/>
-
-        <TextBlock Text="{Binding PracticeText}"
-                   FontSize="11" TextWrapping="Wrap"
-                   Foreground="{DynamicResource ForegroundColor}"
-                   IsVisible="{Binding PracticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-      </StackPanel>
-
-      <!-- Busy indicator -->
-      <ProgressBar IsIndeterminate="True"
-                   IsVisible="{Binding IsBusy}"
-                   Height="4" Margin="0,4"/>
-
-    </StackPanel>
-  </ScrollViewer>
+    </ScrollViewer>
+  </DockPanel>
 </UserControl>

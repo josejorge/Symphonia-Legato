@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using System.Text;
 using FluentAssertions;
@@ -149,6 +149,20 @@ public sealed class FileFormatTests : IDisposable
         second.KeySignatureChange.Should().Be(new KeySignature(2, Mode.Major));
         second.ClefChange.Should().Be(Clef.Treble);
         loaded.Parts[0].Staves[0].Measures[1].ClefChange.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task LineBreaks_SurviveSaving_ButOtherProgramsPageLayoutIsIgnored()
+    {
+        var score = Score.CreatePianoScore("Lines");
+        foreach (var staff in score.Parts[0].Staves)
+            for (int m = 1; m <= 4; m++) staff.GetOrAddMeasure(m, TimeSignature.Common).StartsNewLine = m == 3;
+
+        foreach (var staff in (await SaveAndLoadAsync(score)).Parts[0].Staves)
+            staff.Measures.Select(m => m.StartsNewLine).Should().Equal(false, false, true, false);
+
+        var foreign = await ReadXmlAsync("<measure number='1'/><measure number='2'><print new-system='yes'/></measure>");
+        foreign.Parts[0].Staves[0].Measures.Should().OnlyContain(m => !m.StartsNewLine);
     }
 
     [Fact]

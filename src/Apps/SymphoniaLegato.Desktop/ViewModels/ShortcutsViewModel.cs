@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.1.1
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -50,6 +50,8 @@ public sealed partial class ShortcutsViewModel : ViewModelBase
             new("S", "Slur: start at the selected note, then click its end (or select it and press S)"),
             new("T", "Tie the selected note to the next one (again to remove)"),
             new("Delete / Backspace", "Delete the selected note"),
+            new("Piano key / Shift+piano key", "Write that note / add it to the selected note's chord"),
+            new("Ctrl+Enter", "Add a new line of music at the end"),
         ]),
         new ShortcutGroup("Navigation and pitch", [
             new("← / →", "Previous / next note, across bar lines"),

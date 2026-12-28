@@ -7,7 +7,8 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>SymphoniaLegato.Desktop</RootNamespace>
     <AssemblyName>SymphoniaLegato.Desktop</AssemblyName>
-    <Version>4.0.0</Version>
+    <Version>4.1.0</Version>
+    <ApplicationIcon>Assets\symphonia.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>

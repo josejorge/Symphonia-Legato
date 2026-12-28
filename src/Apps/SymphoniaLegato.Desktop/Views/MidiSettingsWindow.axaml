@@ -4,8 +4,8 @@ Description: XAML layout for the MIDI/Audio Settings dialog.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.1.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,7 +13,7 @@ Version: 1.0.0
         x:Class="SymphoniaLegato.Desktop.Views.MidiSettingsWindow"
         x:DataType="vm:MidiSettingsViewModel"
         Title="MIDI / Audio Settings"
-        Width="500" Height="340"
+        Width="500" Height="370"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource SurfaceBackground}"
@@ -21,8 +21,8 @@ Version: 1.0.0
 
   <Grid RowDefinitions="*,Auto" Margin="0">
 
-    <ScrollViewer Grid.Row="0" Padding="24,20">
-      <StackPanel Spacing="16">
+    <ScrollViewer Grid.Row="0">
+      <StackPanel Spacing="16" Margin="24,20">
 
         <TextBlock Text="MIDI Output Device"
                    FontSize="13" FontWeight="SemiBold"
@@ -85,7 +85,7 @@ Version: 1.0.0
                 Command="{Binding ApplyCommand}"
                 Margin="0,0,8,0"
                 Background="{DynamicResource AccentColor}"
-                Foreground="White" CornerRadius="4" Width="80"/>
+                Foreground="{DynamicResource AccentForeground}" CornerRadius="4" Width="80"/>
         <Button Grid.Column="2"
                 Content="Close"
                 Command="{Binding CloseCommand}"

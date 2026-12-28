@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Interfaces;
 using SymphoniaLegato.Core.Models;
@@ -49,5 +49,8 @@ public sealed class FakePlaybackEngine : IPlaybackEngine
     public void SetStaffSolo(Guid staffId, bool solo) { }
     public void SetOutputDevice(string? deviceName) { }
     public Task PreviewNoteAsync(Pitch pitch, int velocity = 80, int durationMs = 300) { Previewed.Add(pitch); return Task.CompletedTask; }
+    public Task PrepareAsync() => Task.CompletedTask;
+    public System.Collections.Concurrent.ConcurrentQueue<ClickKind> Clicks { get; } = new();
+    public Task PlayClickAsync(ClickKind kind) { Clicks.Enqueue(kind); return Task.CompletedTask; }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

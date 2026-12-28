@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.0.1
 
 using Avalonia;
 using Avalonia.Automation;
@@ -151,13 +151,13 @@ public sealed class UiHarness : IDisposable
     private static string Names(List<Note> ordered, bool _) =>
         string.Join(" ", ordered.Select(n => n.IsRest ? "R" : n.Pitch.ToString()));
 
-    public void Screenshot(string name)
+    public void Screenshot(string name, Window? window = null)
     {
         var dir = Environment.GetEnvironmentVariable("SYMPHONIA_SHOTS");
         if (string.IsNullOrEmpty(dir)) return;
         Pump();
         Directory.CreateDirectory(dir);
-        Window.CaptureRenderedFrame()?.Save(Path.Combine(dir, name + ".png"));
+        (window ?? Window).CaptureRenderedFrame()?.Save(Path.Combine(dir, name + ".png"));
     }
 
     public void Dispose() => Window.Close();

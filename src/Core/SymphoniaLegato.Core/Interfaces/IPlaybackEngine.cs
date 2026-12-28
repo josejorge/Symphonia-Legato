@@ -3,14 +3,17 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 1.2.0
 
 using SymphoniaLegato.Core.Models;
 
 namespace SymphoniaLegato.Core.Interfaces;
 
 public enum PlaybackState { Stopped, Playing, Paused }
+
+/// <summary>How prominent a metronome click is.</summary>
+public enum ClickKind { Downbeat, Beat, Subdivision }
 
 /// <summary>Playback engine contract — decouple from MIDI/audio implementation.</summary>
 public interface IPlaybackEngine : IAsyncDisposable
@@ -50,6 +53,12 @@ public interface IPlaybackEngine : IAsyncDisposable
 
     /// <summary>Plays a single note for audition (e.g. piano keyboard click).</summary>
     Task PreviewNoteAsync(Pitch pitch, int velocity = 80, int durationMs = 300);
+
+    /// <summary>Opens and wakes the sound device ahead of time, so the first note is not lost.</summary>
+    Task PrepareAsync();
+
+    /// <summary>Sounds one metronome click now. Safe to call from any thread.</summary>
+    Task PlayClickAsync(ClickKind kind);
 }
 
 public sealed class PlaybackPositionChangedEventArgs(TimeSpan position, int currentMeasure, int currentBeat)

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using System.ComponentModel;
 using Avalonia.Controls;
@@ -23,11 +23,24 @@ public sealed partial class ScoreEditorView : UserControl
         InitializeComponent();
         DataContextChanged += (_, _) =>
         {
-            if (_vm is not null) _vm.PropertyChanged -= OnViewModelChanged;
+            if (_vm is not null)
+            {
+                _vm.PropertyChanged -= OnViewModelChanged;
+                _vm.MeasureRevealed -= OnMeasureRevealed;
+            }
             _vm = DataContext as ScoreEditorViewModel;
-            if (_vm is not null) _vm.PropertyChanged += OnViewModelChanged;
+            if (_vm is null) return;
+            _vm.PropertyChanged += OnViewModelChanged;
+            _vm.MeasureRevealed += OnMeasureRevealed;
         };
     }
+
+    /// <summary>Scrolls to a line that was just added.</summary>
+    private void OnMeasureRevealed(object? sender, int measure) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ScoreCanvas.GetLineBounds(measure) is { } bounds) ScoreCanvas.BringIntoView(bounds);
+        }, DispatcherPriority.Background);
 
     /// <summary>Keeps the selected note visible when navigating or typing.</summary>
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)

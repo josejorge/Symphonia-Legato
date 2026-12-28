@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.4.0
+// Version: 1.5.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Models;
@@ -130,8 +130,13 @@ public sealed class ScoreEditor
     public void ChangeKeySignature(int measureNumber, KeySignature keySig) =>
         Execute(new ChangeKeySignatureCommand(measureNumber, keySig));
 
-    public void AddMeasures(int afterMeasure, int count) =>
-        Execute(new AddMeasuresCommand(afterMeasure, count));
+    /// <summary>Adds empty measures; with <paramref name="onNewLine"/> they begin a new line.</summary>
+    public void AddMeasures(int afterMeasure, int count, bool onNewLine = false) =>
+        Execute(new AddMeasuresCommand(afterMeasure, count, onNewLine));
+
+    /// <summary>Starts a new line of music at a measure, or removes that line break.</summary>
+    public void SetLineBreak(int measureNumber, bool startsNewLine) =>
+        Execute(new SetLineBreakCommand(measureNumber, startsNewLine));
 
     public void DeleteMeasure(int measureNumber) =>
         Execute(new DeleteMeasureCommand(measureNumber));

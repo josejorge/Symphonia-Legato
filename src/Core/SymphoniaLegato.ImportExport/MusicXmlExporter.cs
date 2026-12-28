@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.0.1
 
 using System.Globalization;
 using System.Text;
@@ -129,6 +129,7 @@ public sealed class MusicXmlExporter : IScoreExporter
             bool first = number == numbers[0];
             var el = new XElement("measure", new XAttribute("number", number));
             if (lead.IsPickup) el.Add(new XAttribute("implicit", "yes"));
+            if (lead.StartsNewLine) el.Add(new XElement("print", new XAttribute("new-system", "yes")));
 
             // Attributes: everything on the first measure, afterwards only what changes.
             var attributes = new XElement("attributes");

@@ -4,19 +4,23 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using SymphoniaLegato.Core.Models;
 using SymphoniaLegato.Desktop.ViewModels;
 
 namespace SymphoniaLegato.Desktop.Controls;
 
-public sealed class PianoKeyPressedEventArgs(PianoKey key) : EventArgs
+public sealed class PianoKeyPressedEventArgs(PianoKey key, bool addToChord) : EventArgs
 {
     public PianoKey Key { get; } = key;
+    /// <summary>Shift was held: stack the key onto the selected note.</summary>
+    public bool AddToChord { get; } = addToChord;
 }
 
 /// <summary>
@@ -45,11 +49,16 @@ public sealed class PianoKeyboardControl : Control
     private static readonly IBrush PressedBlack    = new SolidColorBrush(Color.FromRgb(60, 100, 180));
     private static readonly IBrush HoverBrush      = new SolidColorBrush(Color.FromArgb(80, 200, 220, 255));
     private static readonly IBrush HighlightBrush  = new SolidColorBrush(Color.FromArgb(200, 100, 200, 100));
+    private static readonly IBrush GapBrush        = new SolidColorBrush(Color.FromRgb(90, 90, 90));
+    private static readonly IBrush LabelBrush      = new SolidColorBrush(Color.FromRgb(110, 110, 110));
+    private const double LabelSize = 10, LabelBottomMargin = 4;
     private static readonly Pen   KeyBorderPen     = new(Brushes.Gray, 0.8);
+
+    static PianoKeyboardControl() =>
+        KeysProperty.Changed.AddClassHandler<PianoKeyboardControl>((s, _) => s.InvalidateVisual());
 
     public PianoKeyboardControl()
     {
-        KeysProperty.Changed.AddClassHandler<PianoKeyboardControl>((s, _) => s.InvalidateVisual());
         this.AddHandler(PointerMovedEvent,    OnPointerMoved);
         this.AddHandler(PointerPressedEvent,  OnPointerPressed);
         this.AddHandler(PointerReleasedEvent, OnPointerReleased);
@@ -63,6 +72,8 @@ public sealed class PianoKeyboardControl : Control
 
         double w = Bounds.Width;
         double h = Bounds.Height;
+        // Fills the hairline gaps between keys, so a click there still counts.
+        ctx.FillRectangle(GapBrush, new Rect(0, 0, w, h));
 
         var whites = keys.Where(k => !k.IsBlack).ToList();
         if (whites.Count == 0) return;
@@ -83,6 +94,12 @@ public sealed class PianoKeyboardControl : Control
             ctx.DrawRectangle(KeyBorderPen, rect);
             if (_hoveredKey == key)
                 ctx.FillRectangle(HoverBrush, rect);
+
+            // Name every C (C4 = middle C), the usual way to find your place.
+            if (key.Pitch.Name != NoteName.C) continue;
+            var label = new FormattedText(key.Pitch.ToString(), CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, Typeface.Default, LabelSize, LabelBrush);
+            ctx.DrawText(label, new Point(rect.Center.X - label.Width / 2, h - label.Height - LabelBottomMargin));
         }
 
         // Black keys
@@ -148,7 +165,7 @@ public sealed class PianoKeyboardControl : Control
         if (_pressedKey is not null)
         {
             _pressedKey.IsPressed = true;
-            KeyPressed?.Invoke(this, new PianoKeyPressedEventArgs(_pressedKey));
+            KeyPressed?.Invoke(this, new PianoKeyPressedEventArgs(_pressedKey, e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
             InvalidateVisual();
         }
     }

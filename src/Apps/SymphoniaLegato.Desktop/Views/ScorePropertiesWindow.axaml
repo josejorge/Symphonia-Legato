@@ -4,8 +4,8 @@ Description: XAML layout for the Score Properties dialog.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.1.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -78,9 +78,9 @@ Version: 1.0.0
           <Grid ColumnDefinitions="130,*">
             <TextBlock Grid.Column="0" Text="Time Signature:" VerticalAlignment="Center"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <NumericUpDown Value="{Binding TimeNumerator}"   Minimum="1" Maximum="32" Width="90"/>
+              <NumericUpDown Value="{Binding TimeNumerator}"   Minimum="1" Maximum="32" Width="120"/>
               <TextBlock Text="/" VerticalAlignment="Center" FontSize="16"/>
-              <NumericUpDown Value="{Binding TimeDenominator}" Minimum="1" Maximum="64" Width="90"/>
+              <NumericUpDown Value="{Binding TimeDenominator}" Minimum="1" Maximum="64" Width="120"/>
             </StackPanel>
           </Grid>
         </StackPanel>
@@ -120,7 +120,7 @@ Version: 1.0.0
                 CornerRadius="4"/>
         <Button Grid.Column="2" Content="OK"     Command="{Binding OkCommand}"
                 Margin="0,0,8,0" Width="80"
-                Background="{DynamicResource AccentColor}" Foreground="White" CornerRadius="4"/>
+                Background="{DynamicResource AccentColor}" Foreground="{DynamicResource AccentForeground}" CornerRadius="4"/>
         <Button Grid.Column="3" Content="Cancel" Command="{Binding CancelCommand}"
                 Width="80" Background="{DynamicResource CardBackground}" CornerRadius="4"/>
       </Grid>

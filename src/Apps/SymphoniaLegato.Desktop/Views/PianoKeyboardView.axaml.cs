@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.1.1
 
 using Avalonia.Controls;
 using SymphoniaLegato.Desktop.Controls;
@@ -32,6 +32,6 @@ public sealed partial class PianoKeyboardView : UserControl
     private async void OnKeyPressed(object? sender, PianoKeyPressedEventArgs e)
     {
         if (DataContext is PianoKeyboardViewModel vm)
-            await vm.PressKeyCommand.ExecuteAsync(e.Key);
+            await vm.PlayKeyAsync(e.Key, e.AddToChord);
     }
 }

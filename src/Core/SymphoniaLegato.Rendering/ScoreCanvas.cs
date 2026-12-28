@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.1.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -58,6 +58,14 @@ public sealed class ScoreCanvas : Control
         AvaloniaProperty.Register<ScoreCanvas, bool>(nameof(ShowHandColoring));
     public static readonly StyledProperty<double> PlaybackTickProperty =
         AvaloniaProperty.Register<ScoreCanvas, double>(nameof(PlaybackTick), -1.0);
+
+    /// <summary>The measure and staff where typed or played notes go; tinted. 0 = none.</summary>
+    public static readonly StyledProperty<int> CurrentMeasureProperty =
+        AvaloniaProperty.Register<ScoreCanvas, int>(nameof(CurrentMeasure));
+    public static readonly StyledProperty<Guid> CurrentStaffIdProperty =
+        AvaloniaProperty.Register<ScoreCanvas, Guid>(nameof(CurrentStaffId));
+    public int CurrentMeasure { get => GetValue(CurrentMeasureProperty); set => SetValue(CurrentMeasureProperty, value); }
+    public Guid CurrentStaffId { get => GetValue(CurrentStaffIdProperty); set => SetValue(CurrentStaffIdProperty, value); }
 
     /// <summary>Shows a ghost note under the mouse, i.e. where a click would place one.</summary>
     public static readonly StyledProperty<bool> IsEntryModeProperty =
@@ -120,6 +128,7 @@ public sealed class ScoreCanvas : Control
     private static readonly IBrush PlayingNoteBrush = new SolidColorBrush(Color.FromRgb(0, 122, 204));
 
     private static readonly IBrush SelectionHalo    = new SolidColorBrush(Color.FromArgb(70, 30, 110, 215));
+    private static readonly IBrush CurrentMeasureBrush = new SolidColorBrush(Color.FromArgb(28, 0, 122, 204));
     private static readonly IBrush GhostBrush       = new SolidColorBrush(Color.FromArgb(110, 0, 122, 204));
 
     private static readonly Typeface MusicTypeface  = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
@@ -139,6 +148,8 @@ public sealed class ScoreCanvas : Control
         SelectedNoteIdProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         ShowHandColoringProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         PlaybackTickProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.OnPlaybackTickChanged());
+        CurrentMeasureProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
+        CurrentStaffIdProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         IsEntryModeProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         Focusable = true; // clicking the sheet takes focus back from toolbar buttons
         this.AddHandler(PointerPressedEvent, OnPointerPressed);
@@ -325,6 +336,9 @@ public sealed class ScoreCanvas : Control
 
         double startX = staff.Measures[0].X;
         double endX   = staff.Measures[^1].X + staff.Measures[^1].Width;
+
+        if (staff.StaffId == CurrentStaffId && staff.Measures.FirstOrDefault(m => m.MeasureNumber == CurrentMeasure) is { } current)
+            ctx.FillRectangle(CurrentMeasureBrush, new Rect(current.X, staff.Y - sp, current.Width, staff.Height + 2 * sp));
 
         // 5 staff lines
         for (int line = 0; line < 5; line++)
@@ -955,6 +969,20 @@ public sealed class ScoreCanvas : Control
                     return new Rect(el.X - sp * 3, pageY + Math.Min(staff.Y, el.Y) - sp * 4,
                         sp * 6, staff.Height + Math.Abs(el.Y - staff.Y) + sp * 8);
                 }
+            pageY += page.HeightPx;
+        }
+        return null;
+    }
+
+    /// <summary>Bounds of the whole line of music holding a measure, for scrolling to it.</summary>
+    public Rect? GetLineBounds(int measureNumber)
+    {
+        double pageY = 0;
+        foreach (var page in LayoutResult?.Pages ?? [])
+        {
+            if (page.Systems.FirstOrDefault(s => s.FirstMeasure <= measureNumber && measureNumber <= s.LastMeasure) is { } line)
+                return new Rect(line.X, pageY + line.Y, line.Width, line.Height)
+                    .Inflate(new Thickness(0, line.Staves[0].Height));
             pageY += page.HeightPx;
         }
         return null;

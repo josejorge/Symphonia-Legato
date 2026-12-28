@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.1.0
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -105,6 +105,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _playback.PositionChanged += OnPlaybackPositionChanged;
         PlaybackVm.PropertyChanged += OnPlaybackVmPropertyChanged;
 
+        // Pressing a piano key writes the note at the caret, like typing its letter.
+        PianoKeyboard.WriteNote = (pitch, asChord) => ScoreEditor?.EnterPitch(pitch, asChord) ?? false;
+
         // Clicking a note arms "play from here".
         ScoreEditor.PlaybackStartTickChanged += (_, tick) => PlaybackVm.StartTick = tick;
 
@@ -143,6 +146,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         foreach (var path in _settings.Current.RecentFiles.Where(File.Exists))
             RecentFiles.Add(path);
 
+        _ = _playback.PrepareAsync();
         CreateNewScore();
     }
 
@@ -330,6 +334,35 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ScoreEditor.ZoomResetCommand.Execute(null);
         Zoom = ScoreEditor.Zoom;
     }
+
+    // One side panel at a time: side by side they squeezed the sheet out of the window.
+    partial void OnShowMixerChanged(bool value)       => SidePanelChanged(value, nameof(ShowMixer));
+    partial void OnShowMetronomeChanged(bool value)   => SidePanelChanged(value, nameof(ShowMetronome));
+    partial void OnShowGitHistoryChanged(bool value)  => SidePanelChanged(value, nameof(ShowGitHistory));
+    partial void OnShowAIAssistantChanged(bool value) => SidePanelChanged(value, nameof(ShowAIAssistant));
+
+    public bool HasSidePanel => ShowMixer || ShowMetronome || ShowGitHistory || ShowAIAssistant;
+
+    public string SidePanelTitle => ShowMixer ? "Mixer" : ShowMetronome ? "Metronome"
+        : ShowGitHistory ? "Version history" : "AI assistant";
+
+    /// <summary>Opening a panel closes the others.</summary>
+    private void SidePanelChanged(bool opened, string panel)
+    {
+        if (opened)
+        {
+            if (panel != nameof(ShowMixer))       ShowMixer       = false;
+            if (panel != nameof(ShowMetronome))   ShowMetronome   = false;
+            if (panel != nameof(ShowGitHistory))  ShowGitHistory  = false;
+            if (panel != nameof(ShowAIAssistant)) ShowAIAssistant = false;
+        }
+        OnPropertyChanged(nameof(HasSidePanel));
+        OnPropertyChanged(nameof(SidePanelTitle));
+    }
+
+    [RelayCommand]
+    private void CloseSidePanel() =>
+        ShowMixer = ShowMetronome = ShowGitHistory = ShowAIAssistant = false;
 
     [RelayCommand]
     private void ToggleMixer()         => ShowMixer         = !ShowMixer;
