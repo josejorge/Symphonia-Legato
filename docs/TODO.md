@@ -18,7 +18,9 @@ and move notable completions into `CHANGELOG.md`.
 - [x] **Reported 2026-12-28, fixed in 4.1.0:** silent metronome, piano keys not writing notes, no
       visible note palette, no way to add a line, unreadable side panels, no application icon.
 - [x] Change the length of an existing note (4.2.0).
-- [ ] Buttons for repeat signs, double bars and tempo words (drawn and saved, but no way to add them).
+- [x] Repeat signs, endings and bar lines in the palette, obeyed by playback (5.0.0).
+- [ ] Button for tempo words (drawn and saved, but no way to add them).
+- [ ] D.C., D.S., segno and coda jumps; repeats played more than twice can be loaded but not entered.
 - [ ] Delete a single dynamic, hairpin or slur other than with Undo.
 - [ ] **No tuplets** in the model, entry or playback. (Ties: done 2026-12-28.)
 - [x] **Overlapping/chord NoteOff timing** — fixed 2026-12-28: events get absolute times and
@@ -75,11 +77,11 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] Click-to-scrub the timeline; a visible transport/progress bar.
 
 ## Notation rendering
-- [ ] Real music font (SMuFL/Bravura) instead of Unicode glyphs for clefs/noteheads.
+- [x] Real music font: Leland, a SMuFL font (5.0.0). Palette buttons still use drawn icons.
 - [ ] Proper beam slanting and cross-staff beaming.
 - [ ] Multi-voice (independent voices on one staff).
 - [ ] Grace notes, tremolos, ornaments rendering.
-- [ ] Rehearsal marks, repeat endings (voltas render but aren't fully wired).
+- [ ] Rehearsal marks. (Repeat endings: done in 5.0.0.)
 
 ## Import / export
 - [x] MusicXML round-trip fidelity tests — added 2026-09-15

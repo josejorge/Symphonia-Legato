@@ -49,6 +49,19 @@ Dynamics and hairpins are not copied.
 - The two buttons beside it insert a measure after the current one, or delete the current one.
 - **Score → Start or Join Line at Current Measure** moves a line break.
 
+### Repeats, endings and bar lines
+
+These buttons act on the current measure, or on all the measures your selected notes span, in both hands.
+Press a button again to take the sign away.
+
+- **Start repeat** and **End repeat** mark a section that is played twice. Without a start sign, the
+  music goes back to the beginning or to the previous repeat.
+- **1.** marks a first ending, played only the first time; it adds the end-repeat sign for you.
+  **2.** marks the second ending, played instead the second time.
+- **Bar ▾** sets a normal, double, final or dashed bar line after the measure.
+
+Playback follows the repeats, and so does an exported MIDI file.
+
 Notes **flow automatically across bar lines**: when a measure fills up, the next
 note moves to the following measure, and new measures (and new lines/systems) are
 created as needed. Notes never pile up or overlap inside one bar.

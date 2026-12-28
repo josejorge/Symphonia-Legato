@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using System.Globalization;
 using System.IO.Compression;
@@ -208,6 +208,9 @@ public sealed class MusicXmlImporter : IScoreImporter
                     case "barline":    ReadBarline(el, measures); break;
                     case "note":       last = ReadNote(el, timed, last, ref position); break;
                 }
+
+            foreach (var m in measures) m.Endings = _openEnding;
+            if (_endingStops) (_openEnding, _endingStops) = ([], false);
 
             for (int s = 0; s < measures.Count; s++) BuildVoice(s, measures[s], timed[s]);
         }
@@ -421,8 +424,18 @@ public sealed class MusicXmlImporter : IScoreImporter
             }
         }
 
-        private static void ReadBarline(XElement el, List<Measure> measures)
+        /// <summary>Numbers of the ending bracket the current measure lies under.</summary>
+        private IReadOnlyList<int> _openEnding = [];
+        private bool _endingStops; // the bracket ends with this measure
+
+        private void ReadBarline(XElement el, List<Measure> measures)
         {
+            if (el.Element("ending") is { } ending)
+            {
+                if ((string?)ending.Attribute("type") != "start") _endingStops = true;
+                else _openEnding = ((string?)ending.Attribute("number") ?? "").Split(',', ' ')
+                    .Select(n => ParseInt(n, 0)).Where(n => n > 0).Distinct().Order().ToList();
+            }
             var repeat = el.Element("repeat");
             var type = MusicXmlNames.BarlineOf(el.Element("bar-style")?.Value, (string?)repeat?.Attribute("direction"));
             foreach (var m in measures)

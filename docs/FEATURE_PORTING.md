@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-12-28
 Last edit date: 2026-12-28
-Version: 1.0.0
+Version: 1.1.0
 -->
 # Features worth taking from MuseScore and Audiveris
 
@@ -27,11 +27,11 @@ This is a developer's reading, not legal advice.
 
 | # | Feature | From | Route | Size |
 |---|---|---|---|---|
-| 1 | Professional music symbols (clefs, noteheads, rests, flags, accidentals) | MuseScore's Leland font, 89 KB | Bundle the font; replace the hand-drawn shapes on screen and in PNG, PDF and SVG | Medium |
-| 2 | Repeat signs, first/second endings, double bars, tempo words; repeats obeyed in playback | MuseScore | Write our own. The model, drawing and file format already have bar lines; the palette and playback do not | Medium |
-| 3 | Tuplets | MuseScore | Write our own. Touches the duration model, entry, layout, playback and files | Large |
-| 4 | Better sounds | MuseScore's MS Basic, 51 MB | Needs a C# SoundFont player. The file is in the compressed `.sf3` format, so check the player reads it, or convert it | Medium |
-| 5 | **Import a scanned or PDF score** | Audiveris | Call an installed Audiveris in batch mode (`-batch -export -output`), then open the MusicXML it writes | Medium |
+| 1 | ✅ (5.0.0) Professional music symbols (clefs, noteheads, rests, flags, accidentals) | MuseScore's Leland font, 89 KB | Bundle the font; replace the hand-drawn shapes on screen and in PNG, PDF and SVG | Medium |
+| 2 | ✅ (5.0.0, except tempo words) Repeat signs, first/second endings, double bars, tempo words; repeats obeyed in playback | MuseScore | Write our own. The model, drawing and file format already have bar lines; the palette and playback do not | Medium |
+| 3 | **Import a scanned or PDF score** | Audiveris | Call an installed Audiveris in batch mode (`-batch -export -output`), then open the MusicXML it writes | Medium |
+| 4 | Tuplets | MuseScore | Write our own. Touches the duration model, entry, layout, playback and files | Large |
+| 5 | Better sounds | MuseScore's MS Basic, 51 MB | Needs a C# SoundFont player. The file is in the compressed `.sf3` format, so check the player reads it, or convert it | Medium |
 | 6 | Two voices on one staff | MuseScore | Write our own; the largest change to the model | Large |
 | 7 | Score templates, separate parts, chord symbols, lyrics entry | MuseScore | Write our own, one at a time | Medium each |
 
@@ -40,8 +40,8 @@ This is a developer's reading, not legal advice.
 - Audiveris reads **printed** scores only, not handwriting, and its authors say full accuracy is out of
   reach for many scores. The result needs proof-reading.
 - The current source needs Java 25. The user would install Audiveris separately; we would not ship it.
-- Its music has tuplets, repeats and several voices, which we cannot represent yet. Items 2, 3 and 6
-  decide how good an imported score looks, which is why it is not first.
+- Scan import comes third because saving old paper scores is what the project is for. Its music can
+  have tuplets and several voices, which we cannot represent yet; items 4 and 6 will improve the result.
 - Not tried yet: neither Audiveris nor Java is installed on the development machine.
 
 ## Not worth porting

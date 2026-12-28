@@ -93,8 +93,30 @@
 - [ ] Move notes by dragging
 - [x] Select several notes on a staff; cut, copy and paste (4.2.0)
 - [ ] Copy both staves at once
-- [ ] Repeat signs, double bars and tempo words from the palette
+- [x] Music font; repeat signs, endings and bar lines, obeyed by playback (5.0.0)
+- [ ] Tempo words from the palette
 - [ ] Tuplets
 - [ ] Autosave and crash recovery
+
+## Phase 7 — Rescue old paper scores
+
+The reason this project exists: saving old piano sheets before the paper is lost.
+
+- [ ] Open a scanned or PDF score through a separately installed Audiveris
+- [ ] Photos: straighten, crop and clean up before recognition
+- [ ] Proof-reading view: the original picture beside the recognised music
+- [ ] Keep the original picture with the score
+
+## Phase 8 — Learning mode (Android first)
+
+Shows which piano keys to press while the sheet plays. Playback already reports every note, and the
+desktop piano already flashes the played keys. The Android app has no piano keyboard yet.
+
+- [ ] Build and run the Android app on a real device (needed first)
+- [ ] On-screen piano that lights each key for as long as its note lasts, one colour per hand
+- [ ] Show the next keys in a paler colour, and finger numbers where the score has them
+- [ ] Slow down, loop a few measures, practise one hand while the app plays the other
+- [ ] Wait mode: the music waits until the right key is pressed, on screen or on a connected MIDI piano
+- [ ] The same mode on the desktop
 
 Features to take from MuseScore and Audiveris, and their order: [FEATURE_PORTING.md](FEATURE_PORTING.md).

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -68,7 +68,8 @@ public sealed partial class PlaybackViewModel : ViewModelBase
                 if (StartTick > 0)
                 {
                     double bpm = Math.Max(1, score.InitialTempo);
-                    double seconds = StartTick / 1024.0 * 60.0 / bpm;
+                    // Repeats before that note make it sound later than it is written.
+                    double seconds = PlaybackOrder.Of(score).ToPlayed(StartTick) / 1024.0 * 60.0 / bpm;
                     await _engine.SeekAsync(TimeSpan.FromSeconds(seconds));
                 }
             }

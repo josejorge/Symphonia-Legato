@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.1.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Models;
@@ -197,6 +197,23 @@ public sealed class ScoreEditor
     /// <summary>Starts a new line of music at a measure, or removes that line break.</summary>
     public void SetLineBreak(int measureNumber, bool startsNewLine) =>
         Execute(new SetLineBreakCommand(measureNumber, startsNewLine));
+
+    /// <summary>Sets the bar line before a measure, on every staff.</summary>
+    public void SetStartBarline(int measureNumber, BarlineType type) =>
+        Execute(new MeasureMarksCommand($"Bar line before measure {measureNumber}", measureNumber, measureNumber, m => m.StartBarline = type));
+
+    /// <summary>Sets the bar line after a measure, on every staff.</summary>
+    public void SetEndBarline(int measureNumber, BarlineType type) =>
+        Execute(new MeasureMarksCommand($"Bar line after measure {measureNumber}", measureNumber, measureNumber, m => m.EndBarline = type));
+
+    /// <summary>Marks measures as an ending played only on the given times through; no numbers
+    /// removes it. <paramref name="closeWithRepeat"/> also ends them with a repeat sign.</summary>
+    public void SetEnding(int first, int last, IReadOnlyList<int> times, bool closeWithRepeat) =>
+        Execute(new MeasureMarksCommand($"Ending over measures {first}-{last}", first, last, m =>
+        {
+            m.Endings = times;
+            if (closeWithRepeat && m.Number == last) m.EndBarline = BarlineType.RepeatEnd;
+        }));
 
     public void DeleteMeasure(int measureNumber) =>
         Execute(new DeleteMeasureCommand(measureNumber));

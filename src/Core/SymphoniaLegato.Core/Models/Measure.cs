@@ -4,14 +4,14 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 namespace SymphoniaLegato.Core.Models;
 
 /// <summary>Barline style.</summary>
 public enum BarlineType
 {
-    Single, Double, Final, RepeatStart, RepeatEnd, RepeatBoth, Dashed, Dotted, None
+    Single, Double, Final, RepeatStart, RepeatEnd, Dashed, Dotted, None
 }
 
 /// <summary>
@@ -42,7 +42,13 @@ public sealed class Measure
     /// <summary>The user asked for a new line (system) of music to begin here. Every staff
     /// carries the same value; lines also still wrap on their own when they are full.</summary>
     public bool StartsNewLine { get; set; }
+    /// <summary>How many times a section closed by a repeat sign here is played; below 2
+    /// means the usual twice.</summary>
     public int RepeatCount { get; set; } = 1;
+
+    /// <summary>For a first, second… ending: the times through on which this measure is
+    /// played. Empty = always. Neighbouring measures with the same numbers share a bracket.</summary>
+    public IReadOnlyList<int> Endings { get; set; } = [];
 
     /// <summary>Total ticks currently occupied by notes/rests.</summary>
     public int UsedTicks => Notes.Sum(n => n.Duration.Ticks);

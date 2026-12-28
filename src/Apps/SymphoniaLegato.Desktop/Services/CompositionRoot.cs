@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.0.1
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -46,6 +46,7 @@ public static class CompositionRoot
         sc.AddSingleton<MusicXmlImporter>();
         sc.AddSingleton<MusicXmlExporter>();
         sc.AddSingleton<MidiImporter>();
+        sc.AddSingleton<IMusicGlyphs>(SymphoniaLegato.Rendering.LelandGlyphs.Instance);
         sc.AddSingleton<ScoreSvgExporter>();
         sc.AddSingleton<EnScoreRepository>();
         sc.AddSingleton<IScoreRepository>(sp => sp.GetRequiredService<EnScoreRepository>());

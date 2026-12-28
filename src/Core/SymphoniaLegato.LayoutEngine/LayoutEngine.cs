@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Interfaces;
@@ -30,11 +30,11 @@ public sealed class LayoutEngine : ILayoutEngine
     private const double StaffGap        = 7.0;   // room for middle C and dynamics between hands
     private const double StemLength      = 3.5;
     private const double MinBeamedStem   = 2.5;
-    private const double NoteHeadRx      = 0.62;
+    private const double NoteHeadRx      = 0.6;   // the stem overlaps the notehead edge (0.65)
     private const double ClefWidth       = 3.2;
     private const double KeySigWidth     = 1.0;   // per accidental
-    private const double TimeSigWidth    = 2.0;
-    private const double HeaderPadding   = 0.4;
+    private const double TimeSigWidth    = 2.3;
+    private const double HeaderPadding   = 0.7;
     private const double NoteLeadIn      = 1.2;   // before the first notehead
     private const double AccidentalWidth = 1.0;
     private const double QuarterWidth    = 3.4;
@@ -44,6 +44,9 @@ public sealed class LayoutEngine : ILayoutEngine
     private const double BeamSpacing     = 0.75;
     private const double MaxBeamSlope    = 1.0;   // rise over the whole beam
     private const double TitleHeight     = 6.0;
+    private const double LowNoteRoom     = 1.6;   // from a low note down to a dynamic…
+    private const double LowMarkRoom     = 2.4;   // …and from an articulation under it
+    private const double RepeatEndRoom   = 1.0;   // extra space before a closing repeat sign
     private const double SpacingExponent = 0.6;   // a half note is ~1.5x, not 2x, a quarter
 
     public LayoutEngine(ILogger<LayoutEngine> logger) => _logger = logger;
@@ -146,7 +149,7 @@ public sealed class LayoutEngine : ILayoutEngine
         var ticks = notes.Select(n => n.TickOffset).Append(0).Where(t => t < end).Distinct().OrderBy(t => t).ToList();
 
         var columns = new List<(int, double)>();
-        double x = NoteLeadIn;
+        double x = NoteLeadIn + (cells.Any(c => c.Source?.StartBarline == BarlineType.RepeatStart) ? Engraving.RepeatSignWidth : 0);
         for (int i = 0; i < ticks.Count; i++)
         {
             if (withAccidental.Contains(ticks[i])) x += AccidentalWidth;
@@ -154,6 +157,7 @@ public sealed class LayoutEngine : ILayoutEngine
             int length = (i + 1 < ticks.Count ? ticks[i + 1] : end) - ticks[i];
             x += Math.Max(MinNoteWidth, QuarterWidth * Math.Pow(length / 1024.0, SpacingExponent));
         }
+        if (cells.Any(c => c.Source?.EndBarline == BarlineType.RepeatEnd)) x += RepeatEndRoom;
         columns.Add((end, notes.Count == 0 ? Math.Max(x, MinMeasureWidth) : x));
         return columns;
     }
@@ -254,7 +258,7 @@ public sealed class LayoutEngine : ILayoutEngine
 
         var staves = new List<RenderedStaff>();
         double staffY = y;
-        foreach (var staff in score.Parts.SelectMany(p => p.Staves))
+        foreach (var (staff, joinsNext) in score.Parts.SelectMany(p => p.Staves.Select((s, i) => (s, i + 1 < p.Staves.Count))))
         {
             var measures = new List<RenderedMeasure>();
             var curves   = new List<List<RenderedSlur>>(); // parallel to measures; filled below
@@ -265,12 +269,14 @@ public sealed class LayoutEngine : ILayoutEngine
                 double w = headers[i] + spacing[n][^1].X * sp * stretch;
                 var list = new List<RenderedSlur>();
                 measures.Add(BuildMeasure(contexts[(staff.Id, n)], n, mx, staffY, w, headers[i], sp, stretch,
-                    spacing[n], i == 0, list));
+                    spacing[n], i == 0, list,
+                    staves.Count == 0 ? EndingOver(contexts, staff.Id, n) : null,
+                    followsRepeat: i > 0 && contexts[(staff.Id, numbers[i - 1])].Source?.EndBarline == BarlineType.RepeatEnd));
                 curves.Add(list);
                 mx += w;
             }
             AddSlursAndTies(staff, measures, curves, sp);
-            staves.Add(new RenderedStaff { StaffId = staff.Id, Y = staffY, Height = StaffHeight * sp, Measures = measures });
+            staves.Add(new RenderedStaff { StaffId = staff.Id, Y = staffY, Height = StaffHeight * sp, JoinsNext = joinsNext, Measures = measures });
             staffY += (StaffHeight + StaffGap) * sp;
         }
 
@@ -281,11 +287,22 @@ public sealed class LayoutEngine : ILayoutEngine
         };
     }
 
+    /// <summary>The piece of a first/second-ending bracket above a measure, if any.</summary>
+    private static RenderedEnding? EndingOver(Dictionary<(Guid Staff, int Measure), Context> contexts, Guid staff, int number)
+    {
+        IReadOnlyList<int> At(int n) => contexts.TryGetValue((staff, n), out var c) ? c.Source?.Endings ?? [] : [];
+        var here = At(number);
+        if (here.Count == 0) return null;
+        return new RenderedEnding(string.Join(", ", here.Select(n => $"{n}.")),
+            IsFirst: !At(number - 1).SequenceEqual(here), IsLast: !At(number + 1).SequenceEqual(here),
+            IsClosed: contexts[(staff, number)].Source?.EndBarline is BarlineType.RepeatEnd or BarlineType.Final);
+    }
+
     // ── Measure ───────────────────────────────────────────────────────
 
     private static RenderedMeasure BuildMeasure(Context c, int number, double x, double y, double w,
         double headerWidth, double sp, double stretch, List<(int Tick, double X)> spacing,
-        bool systemStart, List<RenderedSlur> curves)
+        bool systemStart, List<RenderedSlur> curves, RenderedEnding? ending, bool followsRepeat)
     {
         var (clefW, keyW, timeW) = HeaderWidths(c, systemStart);
         double clefX = x + HeaderPadding * sp;
@@ -303,7 +320,16 @@ public sealed class LayoutEngine : ILayoutEngine
         var measure  = c.Source;
         var elements = (measure?.Notes ?? []).OrderBy(n => n.TickOffset)
             .Select(n => BuildElement(n, c.Clef, XAt(n.TickOffset), y, sp)).ToList();
-        double below = y + (StaffHeight + 1.8) * sp;
+        // Dynamics go below the staff, and below any low note with its articulation.
+        double lowest = 0;
+        foreach (var e in elements.Where(e => !e.IsRest))
+        {
+            int position = e.ChordPositions.Select(p => p.StaffPosition).Append(e.StaffPosition).Min();
+            double noteY = (9 - position) / 2.0;
+            bool markBelow = e.Articulation != Articulation.None && e.Stem == StemDirection.Up;
+            lowest = Math.Max(lowest, markBelow ? Math.Max(StaffHeight, noteY) + LowMarkRoom : noteY + LowNoteRoom);
+        }
+        double below = y + Math.Max(StaffHeight + 1.8, lowest) * sp;
 
         return new RenderedMeasure
         {
@@ -317,6 +343,9 @@ public sealed class LayoutEngine : ILayoutEngine
             CancelledFifths   = c.KeyChanged ? c.CancelledFifths : 0,
             Columns           = columns,
             StartBarline      = measure?.StartBarline ?? BarlineType.Single,
+            // Back to back, the end and start signs share one thick bar.
+            StartBarlineX     = headerWidth > 0 ? notesX : followsRepeat ? x - Engraving.ThickBar * sp : x,
+            Ending            = ending,
             EndBarline        = measure?.EndBarline   ?? BarlineType.Single,
             ShowClef          = clefW > 0,
             ShowTimeSignature = timeW > 0,

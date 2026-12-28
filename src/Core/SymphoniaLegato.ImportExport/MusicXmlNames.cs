@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -50,7 +50,6 @@ internal static class MusicXmlNames
     [
         (BarlineType.Double, "light-light", null), (BarlineType.Final, "light-heavy", null),
         (BarlineType.RepeatStart, "heavy-light", "forward"), (BarlineType.RepeatEnd, "light-heavy", "backward"),
-        (BarlineType.RepeatBoth, "heavy-heavy", "backward"),
         (BarlineType.Dashed, "dashed", null), (BarlineType.Dotted, "dotted", null), (BarlineType.None, "none", null)
     ];
 
@@ -64,7 +63,7 @@ internal static class MusicXmlNames
     public static BarlineType BarlineOf(string? style, string? repeat) => repeat switch
     {
         "forward"  => BarlineType.RepeatStart,
-        "backward" => style == "heavy-heavy" ? BarlineType.RepeatBoth : BarlineType.RepeatEnd,
+        "backward" => BarlineType.RepeatEnd,
         _ => Barlines.Where(b => b.Repeat is null && b.Style == style).Select(b => (BarlineType?)b.Type).FirstOrDefault()
              ?? BarlineType.Single
     };

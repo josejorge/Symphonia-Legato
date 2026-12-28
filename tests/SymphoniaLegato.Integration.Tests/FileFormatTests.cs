@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using System.Text;
 using FluentAssertions;
@@ -319,10 +319,50 @@ public sealed class FileFormatTests : IDisposable
             for (int m = 1; m <= 120; m++)
                 for (int i = 0; i < 4; i++) staff.GetOrAddMeasure(m, TimeSignature.Common).AddNote(N(NoteName.C, 4));
 
-        var pages = new ScoreSvgExporter(new LayoutEngineImpl(NullLogger<LayoutEngineImpl>.Instance)).ExportAllPages(score);
+        var pages = new ScoreSvgExporter(new LayoutEngineImpl(NullLogger<LayoutEngineImpl>.Instance),
+            SymphoniaLegato.Rendering.LelandGlyphs.Instance).ExportAllPages(score);
 
         pages.Count.Should().BeGreaterThan(1);
-        int heads = pages.Sum(p => System.Xml.Linq.XDocument.Parse(p).Descendants().Count(e => e.Name.LocalName == "ellipse"));
+        int heads = pages.Sum(p => System.Xml.Linq.XDocument.Parse(p).Descendants().Count(e => (string?)e.Attribute("class") == "notehead"));
         heads.Should().Be(2 * 120 * 4, "every notehead appears on exactly one page");
+    }
+
+    // ── Repeats and the music font ────────────────────────────────────
+
+    [Fact]
+    public async Task RepeatsAndEndings_SurviveSavingAndLoading()
+    {
+        var score = Score.CreatePianoScore("Repeats");
+        foreach (var staff in score.Parts[0].Staves)
+            for (int m = 1; m <= 6; m++) staff.GetOrAddMeasure(m, TimeSignature.Common);
+        foreach (var staff in score.Parts[0].Staves)
+        {
+            staff.GetMeasure(2)!.StartBarline = BarlineType.RepeatStart;
+            staff.GetMeasure(3)!.Endings = staff.GetMeasure(4)!.Endings = [1, 2]; // one bracket, two measures
+            staff.GetMeasure(4)!.EndBarline = BarlineType.RepeatEnd;
+            staff.GetMeasure(5)!.Endings = [3]; // open at the end, plain bar line
+            staff.GetMeasure(6)!.EndBarline = BarlineType.Final;
+        }
+
+        foreach (var staff in (await SaveAndLoadAsync(score)).Parts[0].Staves)
+        {
+            var measures = staff.Measures.OrderBy(m => m.Number).ToList();
+            measures.Select(m => string.Join("+", m.Endings)).Should().Equal("", "", "1+2", "1+2", "3", "");
+            measures[1].StartBarline.Should().Be(BarlineType.RepeatStart);
+            measures.Select(m => m.EndBarline).Should().Equal(BarlineType.Single, BarlineType.Single, BarlineType.Single,
+                BarlineType.RepeatEnd, BarlineType.Single, BarlineType.Final);
+        }
+    }
+
+    [Fact]
+    public void MusicFont_HasEverySymbolWeUse()
+    {
+        var font = SymphoniaLegato.Rendering.LelandGlyphs.Instance;
+        var used = Enum.GetValues<SymphoniaLegato.Core.Interfaces.MusicSymbol>()
+            .Concat(Enumerable.Range(1, 9).Select(d => SymphoniaLegato.Core.Interfaces.MusicSymbol.TimeDigit0 + d));
+        used.Where(s => !font.Contains(s) || font.Outline(s).Length == 0).Should().BeEmpty();
+        // Known measurements of the font, so a wrong scale or a flipped outline shows up.
+        font.Advance(SymphoniaLegato.Core.Interfaces.MusicSymbol.NoteheadBlack).Should().BeApproximately(1.3, 0.05);
+        font.Bounds(SymphoniaLegato.Core.Interfaces.MusicSymbol.GClef).Top.Should().BeApproximately(-4.45, 0.05);
     }
 }

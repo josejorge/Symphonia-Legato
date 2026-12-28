@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -51,6 +51,9 @@ public sealed class RenderedStaff
     public Guid StaffId { get; init; }
     public double Y { get; init; }
     public double Height { get; init; }
+    /// <summary>The next staff belongs to the same instrument (piano: both hands), so bar
+    /// lines run through and a brace joins them.</summary>
+    public bool JoinsNext { get; init; }
     public IReadOnlyList<RenderedMeasure> Measures { get; init; } = [];
 }
 
@@ -87,6 +90,10 @@ public sealed class RenderedMeasure
     }
 
     public BarlineType StartBarline { get; init; }
+    /// <summary>Where the start bar line goes: after the clef, key and time, if shown.</summary>
+    public double StartBarlineX { get; init; }
+    /// <summary>First/second-ending bracket over this measure (top staff only).</summary>
+    public RenderedEnding? Ending { get; init; }
     public BarlineType EndBarline { get; init; }
     public bool ShowClef { get; init; }
     public bool ShowTimeSignature { get; init; }
@@ -101,6 +108,9 @@ public sealed class RenderedMeasure
     public IReadOnlyList<RenderedTempo> TempoMarkings { get; init; } = [];
     public IReadOnlyList<RenderedBeam> Beams { get; init; } = [];
 }
+
+/// <summary>One measure's piece of an ending bracket. An open bracket has no hook at its end.</summary>
+public sealed record RenderedEnding(string Text, bool IsFirst, bool IsLast, bool IsClosed);
 
 /// <summary>A rendered hairpin (crescendo/decrescendo) with pixel coordinates.</summary>
 public sealed class RenderedHairpin

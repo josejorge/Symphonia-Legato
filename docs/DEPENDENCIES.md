@@ -5,6 +5,8 @@ Every NuGet package referenced anywhere in the solution, as of 2026-09-15.
 | Package | Version | Used by | Why |
 |---|---|---|---|
 | `Avalonia` + `Avalonia.Desktop`/`Avalonia.Android`/`Avalonia.Diagnostics`/`Avalonia.Fonts.Inter`/`Avalonia.Themes.Fluent` | 11.2.3 | Desktop, Android, Rendering | Cross-platform UI framework — the whole app's UI toolkit |
+| `SkiaSharp` | 2.88.9 | Rendering | Reads outlines from the music font. Keep it at the version Avalonia uses. MIT |
+| Leland font (bundled file) | 0.80 | Rendering | Music symbols. SIL Open Font License |
 | `CommunityToolkit.Mvvm` | 8.3.2 | Desktop, Android | `[ObservableProperty]`/`[RelayCommand]` source generators for the MVVM ViewModels |
 | `Melanchall.DryWetMidi` | 8.0.0 | PlaybackEngine, ImportExport | MIDI file read/write and playback — see `CLAUDE.md` pitfall #4 for its `Note`/`TimeSignature` name collision with the domain model |
 | `QuestPDF` | 2024.10.4 | PdfEngine | PDF generation for score export |

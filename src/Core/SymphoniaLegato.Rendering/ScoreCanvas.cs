@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.2.0
+// Version: 3.0.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -326,8 +326,11 @@ public sealed class ScoreCanvas : Control
     {
         // A line down the left edge ties the staves (e.g. both piano hands) together.
         if (system.Staves.Count > 1)
-            ctx.DrawLine(BarlinePen, new Point(system.X, system.Staves[0].Y),
-                new Point(system.X, system.Staves[^1].Y + system.Staves[^1].Height));
+        {
+            double space = system.Staves[0].Height / 4.0;
+            DrawStroke(ctx, Engraving.SystemLine(system, space));
+            foreach (var brace in Engraving.Braces(system, LelandGlyphs.Instance)) DrawSymbol(ctx, brace, space);
+        }
         // Number each measure once, above the top staff.
         if (system.Staves.Count > 0)
             foreach (var m in system.Staves[0].Measures)
@@ -336,13 +339,17 @@ public sealed class ScoreCanvas : Control
                 ctx.DrawText(Text(m.MeasureNumber.ToString(), MusicTypeface, sp, MeasureNumBrush),
                     new Point(m.X + 2, system.Staves[0].Y - sp * 1.9));
             }
-        foreach (var staff in system.Staves)
-            DrawStaff(ctx, staff);
+        for (int i = 0; i < system.Staves.Count; i++)
+        {
+            var staff = system.Staves[i];
+            // Bar lines run on to the next staff of the same instrument.
+            DrawStaff(ctx, staff, staff.JoinsNext ? system.Staves[i + 1].Y : staff.Y + staff.Height);
+        }
     }
 
     // ── Staff ─────────────────────────────────────────────────────────
 
-    private void DrawStaff(DrawingContext ctx, RenderedStaff staff)
+    private void DrawStaff(DrawingContext ctx, RenderedStaff staff, double barBottom)
     {
         if (staff.Measures.Count == 0) return;
         double sp = staff.Height / 4.0;  // pixels per staff space
@@ -357,45 +364,29 @@ public sealed class ScoreCanvas : Control
         for (int line = 0; line < 5; line++)
         {
             double ly = staff.Y + line * sp;
-            ctx.DrawLine(StaffPen, new Point(startX, ly), new Point(endX, ly));
+            DrawStroke(ctx, new Stroke(startX, ly, endX, ly, Engraving.StaffLine(sp)));
         }
 
         foreach (var measure in staff.Measures)
-            DrawMeasure(ctx, measure, staff, sp);
+            DrawMeasure(ctx, measure, staff, sp, barBottom);
     }
 
     // ── Measure ───────────────────────────────────────────────────────
 
-    private void DrawMeasure(DrawingContext ctx, RenderedMeasure m, RenderedStaff staff, double sp)
+    private void DrawMeasure(DrawingContext ctx, RenderedMeasure m, RenderedStaff staff, double sp, double barBottom)
     {
         double x = m.X;
         double y = staff.Y;
         double h = staff.Height;
 
-        // Header decorations (the layout engine decides where and whether)
-        if (m.ShowClef)          DrawClef(ctx, m.ClefType, m.ClefX, y, sp);
-        if (m.ShowKeySignature)  DrawKeySignature(ctx, m, y, sp);
-        if (m.ShowTimeSignature) DrawTimeSignature(ctx, m.TimeSignature, m.TimeSignatureX, y, sp);
-
-        // Tempo
-        foreach (var tempo in m.TempoMarkings)
-            DrawTempo(ctx, tempo, sp);
-
-        // Barlines
-        DrawBarline(ctx, m.StartBarline, x, y, h, sp, isStart: true);
-        DrawBarline(ctx, m.EndBarline, x + m.Width, y, h, sp, isStart: false);
-
-        // Beams first (drawn behind notes)
-        foreach (var beam in m.Beams)
-            DrawBeam(ctx, beam, sp);
-
-        // Notes / rests
-        foreach (var elem in m.Elements)
-            DrawNoteElement(ctx, elem, y, h, sp);
-
-        // Dynamics
-        foreach (var dyn in m.Dynamics)
-            DrawDynamic(ctx, dyn, sp);
+        foreach (var stroke in Engraving.Strokes(m, y, sp, barBottom)) DrawStroke(ctx, stroke);
+        foreach (var beam in m.Beams) DrawBeam(ctx, beam, sp);
+        foreach (var symbol in Engraving.Symbols(m, y, sp, LelandGlyphs.Instance)) DrawSymbol(ctx, symbol, sp, m);
+        foreach (var elem in m.Elements) DrawLyrics(ctx, elem, y + h, sp);
+        foreach (var tempo in m.TempoMarkings) DrawTempo(ctx, tempo, sp);
+        if (m.Ending is { IsFirst: true } ending)
+            ctx.DrawText(Text(ending.Text, MusicTypeface, sp * EndingTextSize, NoteBrush),
+                new Point(x + sp * 0.4, y - (Engraving.EndingHeight - 0.15) * sp));
 
         // Hairpins
         foreach (var hp in m.Hairpins)
@@ -406,189 +397,46 @@ public sealed class ScoreCanvas : Control
             DrawSlur(ctx, slur, sp);
     }
 
-    // ── Clef ─────────────────────────────────────────────────────────
+    // ── Symbols and lines ─────────────────────────────────────────────
 
-    private static void DrawClef(DrawingContext ctx, ClefType clef, double x, double y, double sp)
+    private const double EndingTextSize = 1.3;
+
+    /// <summary>Font outlines as drawable shapes, shared by all canvases.</summary>
+    private static readonly Dictionary<MusicSymbol, Geometry> SymbolShapes = [];
+
+    private static Geometry ShapeOf(MusicSymbol symbol)
     {
-        // Unicode musical symbols — rendered as text
-        string symbol = clef switch
-        {
-            ClefType.Treble => "𝄞",
-            ClefType.Bass   => "𝄢",
-            ClefType.Alto   => "𝄡",
-            ClefType.Tenor  => "𝄡",
-            _               => "𝄞"
-        };
-
-        double fontSize = clef switch
-        {
-            ClefType.Treble => sp * 4.5,
-            ClefType.Bass   => sp * 2.5,
-            _               => sp * 2.5
-        };
-        double yOff = clef == ClefType.Treble ? -sp * 1.8 : -sp * 0.2;
-
-        var ft = new FormattedText(symbol,
-            System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, MusicTypeface, fontSize, ClefBrush);
-        ctx.DrawText(ft, new Point(x, y + yOff));
+        if (!SymbolShapes.TryGetValue(symbol, out var shape))
+            // F1: overlapping parts of an outline are filled, as in fonts and in SVG.
+            SymbolShapes[symbol] = shape = Geometry.Parse("F1 " + LelandGlyphs.Instance.Outline(symbol));
+        return shape;
     }
 
-    // ── Key Signature ─────────────────────────────────────────────────
+    private static void DrawStroke(DrawingContext ctx, Stroke s) =>
+        ctx.DrawLine(new Pen(InkBrush, Math.Max(MinLineWidth, s.Width)), new Point(s.X1, s.Y1), new Point(s.X2, s.Y2));
 
-    // Staff positions of F C G D A E B sharps and B E A D G C F flats in treble clef.
-    private static readonly int[] SharpPositions = { 9, 6, 10, 7, 4, 8, 5 };
-    private static readonly int[] FlatPositions  = { 5, 8, 4, 7, 3, 6, 2 };
+    /// <summary>Thinner lines would fade away when zoomed out.</summary>
+    private const double MinLineWidth = 0.8;
 
-    private static void DrawKeySignature(DrawingContext ctx, RenderedMeasure m, double y, double sp)
+    private void DrawSymbol(DrawingContext ctx, PlacedSymbol symbol, double sp, RenderedMeasure? measure = null)
     {
-        // A change to C major shows the old key's accidentals as naturals.
-        int fifths = m.KeySignature.Fifths != 0 ? m.KeySignature.Fifths : m.CancelledFifths;
-        string symbol = m.KeySignature.Fifths == 0 ? "♮" : fifths > 0 ? "♯" : "♭";
-        var positions = fifths > 0 ? SharpPositions : FlatPositions;
-        // The same pattern sits lower or higher in the other clefs.
-        int shift = m.ClefType switch { ClefType.Bass => -2, ClefType.Alto => -1, ClefType.Tenor => 1, _ => 0 };
-
-        for (int i = 0; i < Math.Min(7, Math.Abs(fifths)); i++)
+        IBrush ink = InkBrush;
+        if (symbol.NoteId is { } id)
         {
-            var ft = Text(symbol, MusicTypeface, sp * 2.0, AccBrush);
-            double ny = y + NoteYFromPos(positions[i] + shift, sp);
-            ctx.DrawText(ft, new Point(m.KeySignatureX + i * sp, ny - ft.Height * AccidentalCentre(symbol)));
+            if (IsSelected(id)) ink = SelectBrush;
+            else if (ShowHandColoring && symbol.Role == SymbolRole.Notehead)
+                ink = measure?.Elements.FirstOrDefault(e => e.NoteId == id)?.Hand switch
+                {
+                    Hand.Right => RightHandBrush, Hand.Left => LeftHandBrush, _ => InkBrush
+                };
         }
+        double scale = sp / IMusicGlyphs.UnitsPerSpace * symbol.Scale;
+        using (ctx.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(symbol.X, symbol.Y)))
+            ctx.DrawGeometry(ink, null, ShapeOf(symbol.Symbol));
     }
 
-    /// <summary>Fraction of the text box height at which an accidental's centre sits.</summary>
-    private static double AccidentalCentre(string symbol) => symbol == "♭" ? 0.64 : 0.55;
-
-    // ── Time Signature ────────────────────────────────────────────────
-
-    private static void DrawTimeSignature(DrawingContext ctx, TimeSignature ts, double x, double y, double sp)
+    private static void DrawLyrics(DrawingContext ctx, RenderedNoteElement elem, double staffBottom, double sp)
     {
-        double fontSize = sp * 2.2;
-        var ftNum = new FormattedText(ts.Numerator.ToString(),
-            System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, BoldTypeface, fontSize, NoteBrush);
-        var ftDen = new FormattedText(ts.Denominator.ToString(),
-            System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, BoldTypeface, fontSize, NoteBrush);
-        // Numerator fills the top two spaces, denominator the bottom two.
-        ctx.DrawText(ftNum, new Point(x, y + sp - ftNum.Height / 2));
-        ctx.DrawText(ftDen, new Point(x, y + sp * 3 - ftDen.Height / 2));
-    }
-
-    // ── Barlines ─────────────────────────────────────────────────────
-
-    private static void DrawBarline(DrawingContext ctx, BarlineType type,
-        double x, double y, double h, double sp, bool isStart)
-    {
-        switch (type)
-        {
-            case BarlineType.Single:
-                ctx.DrawLine(BarlinePen, new Point(x, y), new Point(x, y + h));
-                break;
-            case BarlineType.Double:
-                ctx.DrawLine(BarlinePen, new Point(x - 2, y), new Point(x - 2, y + h));
-                ctx.DrawLine(BarlinePen, new Point(x, y), new Point(x, y + h));
-                break;
-            case BarlineType.Final:
-                ctx.DrawLine(BarlinePen, new Point(x - 3, y), new Point(x - 3, y + h));
-                ctx.DrawLine(FinalBarPen, new Point(x, y), new Point(x, y + h));
-                break;
-            case BarlineType.RepeatEnd:
-                ctx.DrawLine(BarlinePen, new Point(x - 3, y), new Point(x - 3, y + h));
-                ctx.DrawLine(FinalBarPen, new Point(x, y), new Point(x, y + h));
-                // Dots
-                DrawRepeatDots(ctx, x - 7, y, h, sp, right: true);
-                break;
-            case BarlineType.RepeatStart:
-                ctx.DrawLine(FinalBarPen, new Point(x, y), new Point(x, y + h));
-                ctx.DrawLine(BarlinePen, new Point(x + 3, y), new Point(x + 3, y + h));
-                DrawRepeatDots(ctx, x + 6, y, h, sp, right: false);
-                break;
-        }
-    }
-
-    private static void DrawRepeatDots(DrawingContext ctx, double x, double y, double h, double sp, bool right)
-    {
-        double r = sp * 0.2;
-        ctx.DrawEllipse(NoteBrush, null, new Point(x, y + h * 0.35), r, r);
-        ctx.DrawEllipse(NoteBrush, null, new Point(x, y + h * 0.65), r, r);
-    }
-
-    // ── Note Element ─────────────────────────────────────────────────
-
-    private void DrawNoteElement(DrawingContext ctx, RenderedNoteElement elem,
-        double staffTop, double staffHeight, double sp)
-    {
-        if (elem.IsRest)
-        {
-            DrawRest(ctx, elem, staffTop, sp);
-            return;
-        }
-
-        double rx = HeadRx(sp);
-        double ry = HeadRy(sp);
-        double cx = elem.X;
-        double cy = elem.Y;
-
-        // Ledger lines
-        void Ledgers(double x, int position)
-        {
-            foreach (int p in RenderedNoteElement.LedgerPositions(position))
-            {
-                double ly = staffTop + NoteYFromPos(p, sp);
-                ctx.DrawLine(LedgerPen, new Point(x - rx - sp * 0.4, ly), new Point(x + rx + sp * 0.4, ly));
-            }
-        }
-        Ledgers(cx, elem.StaffPosition);
-
-        // Accidental
-        if (elem.ShowAccidental)
-            DrawAccidental(ctx, elem.Accidental, cx - rx - 2, cy, sp);
-
-        // Noteheads — chord tones look exactly like the main note
-        bool isFilled = elem.NoteValue < NoteValue.Half;
-        bool isSelected = IsSelected(elem.NoteId);
-        IBrush ink = isSelected ? SelectBrush
-            : ShowHandColoring && elem.Hand != Hand.Unassigned
-                ? (elem.Hand == Hand.Right ? RightHandBrush : LeftHandBrush)
-                : NoteBrush;
-
-        void Head(double x, double headY)
-        {
-            ctx.DrawEllipse(ink, null, new Point(x, headY), rx, ry);
-            // Whole and half notes are open: cut a hole so the paper shows through.
-            if (!isFilled) ctx.DrawEllipse(PageBrush, null, new Point(x, headY), rx * 0.62, ry * 0.62);
-        }
-        Head(cx, cy);
-
-        // Augmentation dots
-        for (int d = 0; d < elem.Dots; d++)
-        {
-            double dotX = cx + rx + sp * 0.35 + d * sp * 0.4;
-            double dotY = elem.StaffPosition % 2 == 0 ? cy : cy - sp * 0.5; // never on a line
-            ctx.DrawEllipse(NoteBrush, null, new Point(dotX, dotY), sp * 0.13, sp * 0.13);
-        }
-
-        // Stem
-        if (elem.Stem is StemDirection.Up or StemDirection.Down)
-        {
-            double stemX = elem.StemX;
-            ctx.DrawLine(StemPen,
-                new Point(stemX, elem.StemStartY),
-                new Point(stemX, elem.StemEndY));
-
-            // Flag (for unbeamed 8th/16th/32nd)
-            if (elem.BeamGroup == 0 && elem.NoteValue is NoteValue.Eighth or NoteValue.Sixteenth or NoteValue.ThirtySecond)
-                DrawFlag(ctx, stemX, elem.StemEndY, elem.Stem, elem.NoteValue, sp);
-        }
-
-        // Articulation
-        if (elem.Articulation != Articulation.None)
-            DrawArticulation(ctx, elem, staffTop, sp);
-
-        // Lyrics
-        double lyricY = staffTop + staffHeight + sp * 0.6;
         foreach (var (verse, text, syllable) in elem.Lyrics)
         {
             string lyricText = syllable switch
@@ -598,207 +446,9 @@ public sealed class ScoreCanvas : Control
                 LyricSyllable.End    => "-" + text,
                 _                    => text
             };
-            var ft = new FormattedText(lyricText,
-                System.Globalization.CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, ItalicTypeface, sp * 1.0, LyricBrush);
-            ctx.DrawText(ft, new Point(cx - ft.Width / 2, lyricY + (verse - 1) * sp * 1.4));
+            var ft = Text(lyricText, ItalicTypeface, sp, LyricBrush);
+            ctx.DrawText(ft, new Point(elem.X - ft.Width / 2, staffBottom + sp * 0.6 + (verse - 1) * sp * 1.4));
         }
-
-        // Chord notes
-        for (int i = 0; i < elem.ChordPositions.Count; i++)
-        {
-            var (chordPos, showAcc, acc) = elem.ChordPositions[i];
-            double ccy = staffTop + NoteYFromPos(chordPos, sp);
-            Ledgers(elem.ChordX[i], chordPos);
-            if (showAcc) DrawAccidental(ctx, acc, Math.Min(cx, elem.ChordX[i]) - rx - 2, ccy, sp);
-            Head(elem.ChordX[i], ccy);
-        }
-    }
-
-    // ── Rest ─────────────────────────────────────────────────────────
-
-    private void DrawRest(DrawingContext ctx, RenderedNoteElement elem,
-        double staffTop, double sp)
-    {
-        double cx = elem.X;
-        double midY = staffTop + sp * 2; // middle of staff
-        if (IsSelected(elem.NoteId)) // rests can be selected and deleted too
-            ctx.DrawRectangle(SelectionHalo, null, new Rect(cx - sp, midY - sp * 1.8, sp * 2, sp * 3.6), sp * 0.3, sp * 0.3);
-
-        switch (elem.NoteValue)
-        {
-            case NoteValue.Whole:
-                // Whole rest: filled rectangle hanging from 4th line
-                ctx.FillRectangle(RestBrush,
-                    new Rect(cx - sp * 0.6, midY - sp, sp * 1.2, sp * 0.5));
-                break;
-            case NoteValue.Half:
-                // Half rest: filled rectangle sitting on 3rd line
-                ctx.FillRectangle(RestBrush,
-                    new Rect(cx - sp * 0.6, midY - sp * 0.5, sp * 1.2, sp * 0.5));
-                break;
-            case NoteValue.Quarter:
-                // Quarter rest: draw approximate symbol
-                DrawQuarterRest(ctx, cx, midY, sp);
-                break;
-            case NoteValue.Eighth:
-                ctx.DrawEllipse(RestBrush, null, new Point(cx, midY + sp * 0.3), sp * 0.25, sp * 0.25);
-                ctx.DrawLine(StemPen, new Point(cx, midY + sp * 0.3), new Point(cx + sp * 0.5, midY - sp * 1.5));
-                break;
-            case NoteValue.Sixteenth:
-                ctx.DrawEllipse(RestBrush, null, new Point(cx, midY + sp * 0.3), sp * 0.25, sp * 0.25);
-                ctx.DrawLine(StemPen, new Point(cx, midY + sp * 0.3), new Point(cx + sp * 0.5, midY - sp * 1.5));
-                ctx.DrawEllipse(RestBrush, null, new Point(cx + sp * 0.2, midY - sp * 0.5), sp * 0.2, sp * 0.2);
-                break;
-            default:
-                // Fallback: small filled rect
-                ctx.FillRectangle(RestBrush, new Rect(cx - sp * 0.4, midY - sp * 0.3, sp * 0.8, sp * 0.6));
-                break;
-        }
-
-        // Dots
-        for (int d = 0; d < elem.Dots; d++)
-            ctx.DrawEllipse(RestBrush, null,
-                new Point(cx + sp * 0.7 + d * sp * 0.4, midY - sp * 0.1), sp * 0.12, sp * 0.12);
-    }
-
-    private static void DrawQuarterRest(DrawingContext ctx, double cx, double midY, double sp)
-    {
-        // Simplified quarter rest using a zig-zag path
-        var geo = new StreamGeometry();
-        using (var gc = geo.Open())
-        {
-            gc.BeginFigure(new Point(cx + sp * 0.2, midY - sp * 1.0), false);
-            gc.LineTo(new Point(cx - sp * 0.1, midY - sp * 0.5));
-            gc.LineTo(new Point(cx + sp * 0.3, midY));
-            gc.LineTo(new Point(cx - sp * 0.2, midY + sp * 0.5));
-            gc.LineTo(new Point(cx + sp * 0.1, midY + sp * 1.0));
-        }
-        ctx.DrawGeometry(null, StemPen, geo);
-    }
-
-    // ── Flag ─────────────────────────────────────────────────────────
-
-    private static void DrawFlag(DrawingContext ctx, double stemX, double stemTipY,
-        StemDirection dir, NoteValue value, double sp)
-    {
-        // Draw flag curve from stem tip
-        int flagCount = value switch
-        {
-            NoteValue.Eighth       => 1,
-            NoteValue.Sixteenth    => 2,
-            NoteValue.ThirtySecond => 3,
-            _                      => 1
-        };
-
-        for (int f = 0; f < flagCount; f++)
-        {
-            double fy = stemTipY + (dir == StemDirection.Up ? f * sp * 0.8 : -f * sp * 0.8);
-            double cpX = stemX + sp * 1.0;
-            double cpY = fy + (dir == StemDirection.Up ? sp * 1.2 : -sp * 1.2);
-            double endX = stemX + sp * 0.3;
-            double endY = fy + (dir == StemDirection.Up ? sp * 0.6 : -sp * 0.6);
-
-            var geo = new StreamGeometry();
-            using (var gc = geo.Open())
-            {
-                gc.BeginFigure(new Point(stemX, fy), false);
-                gc.CubicBezierTo(new Point(cpX, fy), new Point(cpX, cpY), new Point(endX, endY));
-            }
-            ctx.DrawGeometry(null, StemPen, geo);
-        }
-    }
-
-    // ── Accidental ───────────────────────────────────────────────────
-
-    private static void DrawAccidental(DrawingContext ctx, Accidental acc,
-        double x, double cy, double sp)
-    {
-        string sym = acc switch
-        {
-            Accidental.Sharp       => "♯",
-            Accidental.Flat        => "♭",
-            Accidental.Natural     => "♮",
-            Accidental.DoubleSharp => "𝄪",
-            Accidental.DoubleFlat  => "𝄫",
-            _                      => ""
-        };
-        if (sym.Length == 0) return;
-        var ft = Text(sym, MusicTypeface, sp * 2.0, AccBrush);
-        ctx.DrawText(ft, new Point(x - ft.Width, cy - ft.Height * AccidentalCentre(sym)));
-    }
-
-    // ── Articulation ─────────────────────────────────────────────────
-
-    private static void DrawArticulation(DrawingContext ctx, RenderedNoteElement elem,
-        double staffTop, double sp)
-    {
-        bool above = elem.Stem == StemDirection.Down;
-        double ay = above ? elem.Y - sp * 1.4 : elem.Y + sp * 1.2;
-
-        switch (elem.Articulation)
-        {
-            case Articulation.Staccato:
-                ctx.DrawEllipse(NoteBrush, null,
-                    new Point(elem.X, ay), sp * 0.15, sp * 0.15);
-                break;
-            case Articulation.Accent:
-                DrawAccentMark(ctx, elem.X, ay, sp, above);
-                break;
-            case Articulation.Tenuto:
-                ctx.DrawLine(StemPen,
-                    new Point(elem.X - sp * 0.5, ay),
-                    new Point(elem.X + sp * 0.5, ay));
-                break;
-            case Articulation.Fermata:
-                DrawFermata(ctx, elem.X, ay, sp, above);
-                break;
-            case Articulation.Marcato:
-                DrawMarcato(ctx, elem.X, ay, sp, above);
-                break;
-        }
-    }
-
-    private static void DrawAccentMark(DrawingContext ctx, double cx, double y, double sp, bool above)
-    {
-        double dir = above ? -1 : 1;
-        var geo = new StreamGeometry();
-        using (var gc = geo.Open())
-        {
-            gc.BeginFigure(new Point(cx - sp * 0.5, y), false);
-            gc.LineTo(new Point(cx, y + dir * sp * 0.4));
-            gc.LineTo(new Point(cx + sp * 0.5, y));
-        }
-        ctx.DrawGeometry(null, StemPen, geo);
-    }
-
-    private static void DrawFermata(DrawingContext ctx, double cx, double y, double sp, bool above)
-    {
-        // Dot + arc
-        ctx.DrawEllipse(NoteBrush, null, new Point(cx, y), sp * 0.12, sp * 0.12);
-        var arc = new StreamGeometry();
-        using (var gc = arc.Open())
-        {
-            gc.BeginFigure(new Point(cx - sp * 0.5, y + (above ? sp * 0.2 : -sp * 0.2)), false);
-            gc.CubicBezierTo(
-                new Point(cx - sp * 0.25, y + (above ? -sp * 0.5 : sp * 0.5)),
-                new Point(cx + sp * 0.25, y + (above ? -sp * 0.5 : sp * 0.5)),
-                new Point(cx + sp * 0.5,  y + (above ? sp * 0.2 : -sp * 0.2)));
-        }
-        ctx.DrawGeometry(null, SlurPen, arc);
-    }
-
-    private static void DrawMarcato(DrawingContext ctx, double cx, double y, double sp, bool above)
-    {
-        double dir = above ? -1 : 1;
-        var geo = new StreamGeometry();
-        using (var gc = geo.Open())
-        {
-            gc.BeginFigure(new Point(cx - sp * 0.4, y), false);
-            gc.LineTo(new Point(cx, y + dir * sp * 0.7));
-            gc.LineTo(new Point(cx + sp * 0.4, y));
-        }
-        ctx.DrawGeometry(null, StemPen, geo);
     }
 
     // ── Beam ─────────────────────────────────────────────────────────
@@ -816,16 +466,6 @@ public sealed class ScoreCanvas : Control
             gc.EndFigure(true);
         }
         ctx.DrawGeometry(NoteBrush, null, geo);
-    }
-
-    // ── Dynamic ──────────────────────────────────────────────────────
-
-    private static void DrawDynamic(DrawingContext ctx, RenderedDynamic dyn, double sp)
-    {
-        var ft = new FormattedText(dyn.Symbol,
-            System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, ItalicTypeface, sp * 1.4, DynBrush);
-        ctx.DrawText(ft, new Point(dyn.X, dyn.Y));
     }
 
     // ── Hairpin ──────────────────────────────────────────────────────

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -499,7 +499,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         double ticks = e.Position.TotalSeconds * bpm / 60.0 * 1024.0;
         Dispatcher.UIThread.Post(() =>
         {
-            if (ScoreEditor is not null) ScoreEditor.PlaybackTick = ticks;
+            // Back from performance time to the place on the paper, following repeats.
+            if (ScoreEditor is not null) ScoreEditor.PlaybackTick = PlaybackOrder.Of(score).ToWritten(ticks);
         });
     }
 

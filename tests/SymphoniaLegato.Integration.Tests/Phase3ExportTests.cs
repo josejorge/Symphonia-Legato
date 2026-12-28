@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using FluentAssertions;
 using Xunit;
@@ -27,7 +27,7 @@ public sealed class Phase3SvgExporterTests
     public Phase3SvgExporterTests()
     {
         _layout   = new LayoutEngineImpl(NullLogger<LayoutEngineImpl>.Instance);
-        _exporter = new ScoreSvgExporter(_layout);
+        _exporter = new ScoreSvgExporter(_layout, SymphoniaLegato.Rendering.LelandGlyphs.Instance);
         _score    = Score.CreatePianoScore("Test Score");
         _score.Composer = "Jose Jorge Hernandez";
 

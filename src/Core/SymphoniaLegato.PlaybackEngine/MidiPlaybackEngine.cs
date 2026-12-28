@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.0.0
+// Version: 3.1.0
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -69,6 +69,9 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     public bool MetronomeEnabled { get; set; }
     public bool CountInEnabled { get; set; }
 
+    /// <summary>The measures as they will be played, repeats included.</summary>
+    private PlaybackOrder? _order;
+
     private TimeSpan _pendingSeek = TimeSpan.Zero;  // start position applied when (re)building playback
 
     public event EventHandler<PlaybackPositionChangedEventArgs>? PositionChanged;
@@ -85,6 +88,7 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     {
         await StopAsync();
         _score = score;
+        _order = PlaybackOrder.Of(score);
         // Bake the metronome track — and, when enabled, a one-bar count-in prefix —
         // into the MIDI itself, so both are sample-accurate rather than fired from a
         // (jittery) UI timer / Task.Delay loop. See docs/BUGS.md.
@@ -330,26 +334,14 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     /// <summary>Maps an elapsed playback time to (measure number, beat) using the score's tempo.</summary>
     private (int measure, int beat) ComputeMeasureBeat(TimeSpan pos)
     {
-        var staff = _score?.Parts.SelectMany(p => p.Staves).FirstOrDefault();
-        if (_score is null || staff is null) return (1, 1);
-
-        double bpm = Math.Max(1, _score.InitialTempo);
-        double totalTicks = pos.TotalSeconds * bpm / 60.0 * 1024.0;
-
-        double acc = 0;
-        foreach (var m in staff.Measures.OrderBy(m => m.Number))
-        {
-            int cap = Math.Max(1, m.TimeSignature.TicksPerMeasure);
-            if (totalTicks < acc + cap)
-            {
-                int ticksPerBeat = Math.Max(1, cap / Math.Max(1, m.TimeSignature.Numerator));
-                int beat = (int)((totalTicks - acc) / ticksPerBeat) + 1;
-                return (m.Number, beat);
-            }
-            acc += cap;
-        }
-        return (staff.Measures.Count, 1);
+        if (_score is null || _order is not { Steps.Count: > 0 } order) return (1, 1);
+        double tick = pos.TotalSeconds * Math.Max(1, _score.InitialTempo) / 60.0 * TicksPerQuarter;
+        if (order.StepAt(tick) is not { } step) return (order.Steps[^1].MeasureNumber, 1);
+        int ticksPerBeat = Math.Max(1, step.Length / Math.Max(1, step.Meter.Numerator));
+        return (step.MeasureNumber, (int)((tick - step.PlayedStart) / ticksPerBeat) + 1);
     }
+
+    private const double TicksPerQuarter = 1024.0;
 
     private void OnPlaybackFinished(object? sender, EventArgs e)
     {

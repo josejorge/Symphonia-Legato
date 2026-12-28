@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.1
+// Version: 2.1.0
 
 using System.Globalization;
 using System.Text;
@@ -149,7 +149,7 @@ public sealed class MusicXmlExporter : IScoreExporter
                     attributes.Add(BuildClef(clef, s + 1, staves.Count));
             if (attributes.HasElements) el.Add(attributes);
 
-            AddBarline(el, "left", lead.StartBarline, lead);
+            AddBarline(el, "left", lead.StartBarline, lead, EndingEdge(lead, staves[0].GetMeasure(number - 1), "start"));
 
             // The playback tempo; not printed, unlike a tempo marking.
             if (first && isFirstPart)
@@ -166,7 +166,8 @@ public sealed class MusicXmlExporter : IScoreExporter
                 written = AddStaffContent(el, measure, marks[s], s, staves.Count);
             }
 
-            AddBarline(el, "right", lead.EndBarline, lead);
+            AddBarline(el, "right", lead.EndBarline, lead, EndingEdge(lead, staves[0].GetMeasure(number + 1),
+                lead.EndBarline is BarlineType.RepeatEnd or BarlineType.Final ? "stop" : "discontinue"));
             yield return el;
         }
     }
@@ -338,12 +339,18 @@ public sealed class MusicXmlExporter : IScoreExporter
         clef.Type == ClefType.Percussion ? null : new XElement("line", clef.StaffLine),
         clef.OctaveShift != 0 ? new XElement("clef-octave-change", clef.OctaveShift) : null);
 
-    private static void AddBarline(XElement measureEl, string location, BarlineType type, Measure measure)
+    /// <summary>The start or end of a first/second-ending bracket, or null if the measure on
+    /// that side continues the same bracket.</summary>
+    private static XElement? EndingEdge(Measure measure, Measure? neighbour, string type) =>
+        measure.Endings.Count == 0 || neighbour?.Endings.SequenceEqual(measure.Endings) == true ? null
+            : new XElement("ending", new XAttribute("number", string.Join(", ", measure.Endings)), new XAttribute("type", type));
+
+    private static void AddBarline(XElement measureEl, string location, BarlineType type, Measure measure, XElement? ending)
     {
-        if (type == BarlineType.Single) return; // the default, never written
-        var (style, repeat) = MusicXmlNames.Barline(type);
+        if (type == BarlineType.Single && ending is null) return; // the default, never written
+        var (style, repeat) = type == BarlineType.Single ? (null, null) : MusicXmlNames.Barline(type);
         measureEl.Add(new XElement("barline", new XAttribute("location", location),
-            new XElement("bar-style", style),
+            style is null ? null : new XElement("bar-style", style), ending,
             repeat is null ? null : new XElement("repeat", new XAttribute("direction", repeat),
                 measure.RepeatCount > 1 && repeat == "backward" ? new XAttribute("times", measure.RepeatCount) : null)));
     }

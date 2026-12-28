@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.4.0
+Version: 1.5.0
 -->
 # Changelog
 
@@ -16,6 +16,25 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [5.0.0] — 2026-12-28
+
+### Added
+- **Real music symbols**: clefs, notes, rests, flags, accidentals, time signatures, articulations and
+  dynamics come from the Leland font, on screen and in PNG, PDF and SVG. The font is built in.
+- **Repeat signs, first and second endings, and double, final and dashed bar lines** in the palette.
+  They apply to both hands, can be undone, and are saved in `.enscore` and MusicXML.
+- **Playback follows repeats and endings**, with the cursor, metronome, measure number and
+  "play from here". Exported MIDI files contain the repeats written out.
+- A brace and joined bar lines for the two staves of a piano.
+
+### Changed
+- Screen and SVG share one set of drawing rules (`Engraving`), so exports match the screen.
+- Dynamics move down to stay clear of low notes.
+
+### Removed
+- `BarlineType.RepeatBoth`: an end sign followed by a start sign is drawn as one.
+- The unused `VoltaBracket` class; endings are now stored in `Measure.Endings`.
 
 ## [4.2.0] — 2026-12-28
 

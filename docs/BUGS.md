@@ -279,3 +279,8 @@ File: `App.axaml.cs`.
 [Internal] **Unreadable text on coloured buttons** — Symptom: dark text on blue. Root cause: a blanket
 `TextBlock` foreground style overrode the button's own colour. Fix: colour is set on the window and
 inherited. Do not reintroduce a global `TextBlock` or `RadioButton` colour. File: `Themes/*.axaml`.
+
+[Internal] **Playback ignored repeat signs** — Symptom: music with repeats played straight through.
+Root cause: playback, cursor and metronome each assumed that time and paper position are the same.
+Fix: all of them use `PlaybackOrder`; convert with `ToWritten` / `ToPlayed`, never add up measures
+directly. File: `PlaybackOrder.cs`.

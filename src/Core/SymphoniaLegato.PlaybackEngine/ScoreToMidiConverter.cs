@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.1
+// Version: 2.1.0
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -39,19 +39,20 @@ public sealed class ScoreToMidiConverter
         var firstMeter = FirstTimeSignature(score);
         int musicStart = includeCountIn ? firstMeter.TicksPerMeasure : 0;
 
+        // Repeats are written out: MIDI has no repeat signs.
+        var order = PlaybackOrder.Of(score);
         int index = 0;
         foreach (var staff in score.Parts.SelectMany(p => p.Staves))
         {
             bool effectivelyMuted = staff.IsMuted || (anySolo && !staff.IsSolo);
-            file.Chunks.Add(BuildTrack(staff, ChannelFor(index), effectivelyMuted, musicStart,
+            file.Chunks.Add(BuildTrack(staff, order, ChannelFor(index), effectivelyMuted, musicStart,
                 index == 0 ? score.InitialTempo : null));
             index++;
         }
 
         // Clicks are baked into the file: far tighter than firing them from a UI timer.
         if (includeMetronome)
-            file.Chunks.Add(BuildClickTrack(score.Parts.SelectMany(p => p.Staves).FirstOrDefault()?.Measures
-                .OrderBy(m => m.Number).Select(m => m.TimeSignature) ?? [], musicStart));
+            file.Chunks.Add(BuildClickTrack(order.Steps.Select(s => s.Meter), musicStart));
         if (includeCountIn)
             file.Chunks.Add(BuildClickTrack([firstMeter], 0));
 
@@ -129,7 +130,7 @@ public sealed class ScoreToMidiConverter
         return ToTrack([], events, PercussionChannel);
     }
 
-    private static TrackChunk BuildTrack(Staff staff, int channel, bool effectivelyMuted, int start, int? bpm)
+    private static TrackChunk BuildTrack(Staff staff, PlaybackOrder order, int channel, bool effectivelyMuted, int start, int? bpm)
     {
         var ch = (FourBitNumber)channel;
         var setup = new List<MidiEvent>();
@@ -153,9 +154,11 @@ public sealed class ScoreToMidiConverter
         }
 
         SymphoniaLegato.Core.Models.Note? previous = null;
-        foreach (var measure in staff.Measures.OrderBy(m => m.Number))
+        var measures = staff.Measures.GroupBy(m => m.Number).ToDictionary(g => g.Key, g => g.First());
+        foreach (var step in order.Steps)
         {
-            foreach (var note in measure.Notes.OrderBy(n => n.TickOffset))
+            if (step.IsJump) previous = null; // a tie does not reach across a repeat
+            foreach (var note in measures.GetValueOrDefault(step.MeasureNumber)?.Notes.OrderBy(n => n.TickOffset) ?? Enumerable.Empty<SymphoniaLegato.Core.Models.Note>())
             {
                 bool tied = previous is { IsTiedTo: true, Pitch: { } before } && note.Pitch is { } now
                             && before.MidiNumber == now.MidiNumber;
@@ -170,7 +173,7 @@ public sealed class ScoreToMidiConverter
                         ? (held.Start, to, held.Velocity)
                         : (from, to, effectivelyMuted ? 0 : Math.Clamp(note.Velocity, 0, 127));
             }
-            start += measure.TimeSignature.TicksPerMeasure;
+            start += step.Length;
         }
         Release(_ => true);
         return ToTrack(setup, events, channel);

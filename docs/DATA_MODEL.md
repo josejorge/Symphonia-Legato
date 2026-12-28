@@ -45,7 +45,7 @@ Score → Annotations[]  (per-page freehand strokes)
 | `Models/SlurTie.cs` | `Slur`, `Tie`, `CurveDirection` |
 | `Models/Lyric.cs` | `Lyric`, `LyricSyllable` |
 | `Models/ScoreAnnotation.cs` | `ScoreAnnotation`, `AnnotationStroke` |
-| `Models/Volta.cs` | `VoltaBracket` |
+| `Models/PlaybackOrder.cs` | `PlaybackOrder`: measures in playing order, repeats and endings followed |
 | `Models/AIModels.cs` | `ChordLabel`, `FingeringResult`, `AIAnalysisResult`, `PracticeRecommendation`, `HarmonyMeasure` |
 | `Interfaces/ILayoutEngine.cs` | The rendered-output tree (`LayoutResult` → `RenderedPage` → … → `RenderedNoteElement`) |
 

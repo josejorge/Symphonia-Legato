@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using System.Globalization;
 using Avalonia;
@@ -22,7 +22,7 @@ public enum Symbol
     // Marks
     Sharp, Flat, Natural, Staccato, Accent, Tenuto, Fermata, Marcato, Tie, Slur, Crescendo, Diminuendo,
     // Score structure
-    AddLine, AddMeasure, RemoveMeasure,
+    AddLine, AddMeasure, RemoveMeasure, RepeatStart, RepeatEnd, FirstEnding, SecondEnding,
     // Commands
     New, Open, Save, Undo, Redo, Cut, Copy, Paste, Rewind, Play, Pause, Stop, Loop, Metronome, CountIn, Plus, Minus,
     Piano, Mixer, History, Assistant, Theme, Pencil, Delete, Hands, Close, Refresh
@@ -81,6 +81,11 @@ public sealed class SymbolIcon : Control
         [Symbol.AddLine]       = new("M3,4 H21 M3,8 H21 M3,12 H21 M3,17 H11 M17.5,14.5 V21.5 M14,18 H21"),
         [Symbol.AddMeasure]    = new("M3,6 H13 M3,10 H13 M3,14 H13 M3,18 H13 M3,6 V18 M13,6 V18 M19,8.5 V15.5 M15.5,12 H22.5"),
         [Symbol.RemoveMeasure] = new("M3,6 H13 M3,10 H13 M3,14 H13 M3,18 H13 M3,6 V18 M13,6 V18 M15.5,12 H22.5"),
+
+        [Symbol.RepeatStart]   = new("M10.5,4 V20", "M4,4 H7.5 V20 H4 Z " + Dot(15.5, 9) + Dot(15.5, 15)),
+        [Symbol.RepeatEnd]     = new("M13.5,4 V20", "M16.5,4 H20 V20 H16.5 Z " + Dot(8.5, 9) + Dot(8.5, 15)),
+        [Symbol.FirstEnding]   = new("M3,20 V4 H21 V8", Text: "1."),
+        [Symbol.SecondEnding]  = new("M3,20 V4 H21", Text: "2."),
 
         [Symbol.New]       = new("M6,3 H14 L19,8 V21 H6 Z M14,3 V8 H19"),
         [Symbol.Open]      = new("M3,19 V5 H9 L11,8 H19 V11 M3,19 L6.5,11 H22 L18.5,19 Z"),

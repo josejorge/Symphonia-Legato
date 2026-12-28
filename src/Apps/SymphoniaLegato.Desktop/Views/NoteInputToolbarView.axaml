@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 2.0.0
+Version: 2.1.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -283,6 +283,41 @@ Version: 2.0.0
           </Button>
         </StackPanel>
         <TextBlock Classes="caption" Text="Lines and measures"/>
+      </StackPanel>
+    </Border>
+
+    <!-- These act on the current measure, or on all measures the selected notes span. -->
+    <Border Classes="group">
+      <StackPanel Spacing="1">
+        <StackPanel Orientation="Horizontal" Spacing="1" HorizontalAlignment="Center">
+          <Button Classes="tool" ToolTip.Tip="Start of a repeated section (again to remove)" AutomationProperties.Name="Start repeat"
+                  Command="{Binding ToggleRepeatStartCommand}">
+            <controls:SymbolIcon Symbol="RepeatStart"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="End of a repeated section: go back and play it again (again to remove)" AutomationProperties.Name="End repeat"
+                  Command="{Binding ToggleRepeatEndCommand}">
+            <controls:SymbolIcon Symbol="RepeatEnd"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="First ending: played only the first time" AutomationProperties.Name="First ending"
+                  Command="{Binding ToggleEndingCommand}" CommandParameter="1">
+            <controls:SymbolIcon Symbol="FirstEnding"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Second ending: played only the second time" AutomationProperties.Name="Second ending"
+                  Command="{Binding ToggleEndingCommand}" CommandParameter="2">
+            <controls:SymbolIcon Symbol="SecondEnding"/>
+          </Button>
+          <Button Classes="tool" Padding="7,2" Content="Bar ▾" ToolTip.Tip="Bar line after the current measure" AutomationProperties.Name="Choose bar line">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Normal" Command="{Binding SetBarlineCommand}" CommandParameter="{x:Static models:BarlineType.Single}"/>
+                <MenuItem Header="Double" Command="{Binding SetBarlineCommand}" CommandParameter="{x:Static models:BarlineType.Double}"/>
+                <MenuItem Header="Final" Command="{Binding SetBarlineCommand}" CommandParameter="{x:Static models:BarlineType.Final}"/>
+                <MenuItem Header="Dashed" Command="{Binding SetBarlineCommand}" CommandParameter="{x:Static models:BarlineType.Dashed}"/>
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+        </StackPanel>
+        <TextBlock Classes="caption" Text="Repeats and bar lines"/>
       </StackPanel>
     </Border>
 

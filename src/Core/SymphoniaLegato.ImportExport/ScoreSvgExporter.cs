@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.1.0
 
 using System.Text;
 using SymphoniaLegato.Core.Interfaces;
@@ -21,7 +21,9 @@ public sealed class ScoreSvgExporter
 {
     private readonly ILayoutEngine _layout;
 
-    public ScoreSvgExporter(ILayoutEngine layout) => _layout = layout;
+    private readonly IMusicGlyphs _font;
+
+    public ScoreSvgExporter(ILayoutEngine layout, IMusicGlyphs font) => (_layout, _font) = (layout, font);
 
     /// <summary>Exports one page of the score to an SVG string.</summary>
     public string ExportPage(Score score, LayoutOptions? options = null, int pageNumber = 1)
@@ -42,7 +44,7 @@ public sealed class ScoreSvgExporter
                       $"width=\"{SvgPageRenderer.F(w)}\" height=\"{SvgPageRenderer.F(h)}\" " +
                       $"viewBox=\"0 0 {SvgPageRenderer.F(w)} {SvgPageRenderer.F(h)}\">");
 
-        SvgPageRenderer.Draw(sb, page);
+        SvgPageRenderer.Draw(sb, page, _font);
 
         sb.AppendLine("</svg>");
         return sb.ToString();
