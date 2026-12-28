@@ -13,7 +13,7 @@ with versions and purpose: `docs/DEPENDENCIES.md`.
 
 - **[Avalonia](https://avaloniaui.net/)** — the cross-platform .NET UI
   framework this entire app's interface is built on.
-- **[Leland](https://github.com/MuseScoreFonts/Leland)** — the music font, by the MuseScore project,
+- **Leland** — the music font, by the MuseScore project,
   under the SIL Open Font License. Included unmodified, with its licence, in
   `src/Core/SymphoniaLegato.Rendering/Fonts/`.
 - **[SkiaSharp](https://github.com/mono/SkiaSharp)** — reads the symbol outlines from the font.
