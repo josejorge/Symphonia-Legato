@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.2.0
+// Version: 2.3.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Interfaces;
@@ -47,6 +47,8 @@ public sealed class LayoutEngine : ILayoutEngine
     private const double LowNoteRoom     = 1.6;   // from a low note down to a dynamic…
     private const double LowMarkRoom     = 2.4;   // …and from an articulation under it
     private const double RepeatEndRoom   = 1.0;   // extra space before a closing repeat sign
+    private const double TupletGap       = 1.2;   // from the notes or staff to a tuplet number
+    private const double TupletMarkRoom  = 1.5;   // an articulation between note and number
     private const double SpacingExponent = 0.6;   // a half note is ~1.5x, not 2x, a quarter
 
     public LayoutEngine(ILogger<LayoutEngine> logger) => _logger = logger;
@@ -320,8 +322,10 @@ public sealed class LayoutEngine : ILayoutEngine
         var measure  = c.Source;
         var elements = (measure?.Notes ?? []).OrderBy(n => n.TickOffset)
             .Select(n => BuildElement(n, c.Clef, XAt(n.TickOffset), y, sp)).ToList();
-        // Dynamics go below the staff, and below any low note with its articulation.
-        double lowest = 0;
+        var beams = BuildBeams(elements, sp); // moves the stem ends that tuplets are placed by
+        var tuplets = BuildTuplets((measure?.Notes ?? []).OrderBy(n => n.TickOffset).ToList(), elements, y, sp);
+        // Dynamics go below the staff, and below any tuplet or low note with its articulation.
+        double lowest = tuplets.Where(t => !t.Above).Select(t => (t.Y - y) / sp + LowNoteRoom).DefaultIfEmpty(0).Max();
         foreach (var e in elements.Where(e => !e.IsRest))
         {
             int position = e.ChordPositions.Select(p => p.StaffPosition).Append(e.StaffPosition).Min();
@@ -354,7 +358,8 @@ public sealed class LayoutEngine : ILayoutEngine
             KeySignature      = c.Key,
             ClefType          = c.Clef.Type,
             Elements          = elements,
-            Beams             = BuildBeams(elements, sp),
+            Beams             = beams,
+            Tuplets           = tuplets,
             Slurs             = curves,
             Dynamics          = (measure?.Dynamics ?? []).Select(d => new RenderedDynamic
                 { Symbol = d.Symbol, X = XAt(d.TickOffset) - NoteHeadRx * sp, Y = below }).ToList(),
@@ -399,6 +404,7 @@ public sealed class LayoutEngine : ILayoutEngine
             TickOffset       = note.TickOffset,
             DurationTicks    = note.Duration.Ticks,
             IsRest           = note.IsRest,
+            InTuplet         = note.TupletGroup is not null,
             NeedsLedgerLines = ledgers > 0 && !note.IsRest,
             LedgerLineCount  = ledgers,
             LedgerLinesAbove = pos > 9,
@@ -470,6 +476,35 @@ public sealed class LayoutEngine : ILayoutEngine
             }
         }
         return beams;
+    }
+
+    /// <summary>Places each tuplet's number on the side its stems point to, outside the staff.</summary>
+    private static List<RenderedTuplet> BuildTuplets(List<Note> notes, List<RenderedNoteElement> elements, double top, double sp)
+    {
+        var tuplets = new List<RenderedTuplet>();
+        foreach (var group in notes.Zip(elements).Where(p => p.First.TupletGroup is not null).GroupBy(p => p.First.TupletGroup))
+        {
+            var members = group.Select(p => p.Second).ToList();
+            var sounding = members.Where(e => !e.IsRest).ToList();
+            bool above = sounding.Count(e => e.Stem != StemDirection.Down) * 2 >= sounding.Count;
+            // One beam over all of them already shows what belongs together.
+            bool beamed = members[0].BeamGroup > 0 && members.All(e => !e.IsRest && e.BeamGroup == members[0].BeamGroup);
+
+            double Edge(RenderedNoteElement e)
+            {
+                var positions = e.ChordPositions.Select(c => c.StaffPosition).Append(e.StaffPosition);
+                double head = top + (9 - (above ? positions.Max() : positions.Min())) * sp / 2 + (above ? -sp / 2 : sp / 2);
+                bool mark = e.Articulation != Articulation.None && e.Stem == (above ? StemDirection.Down : StemDirection.Up);
+                if (mark) head += (above ? -1 : 1) * TupletMarkRoom * sp;
+                return above ? Math.Min(head, e.StemEndY) : Math.Max(head, e.StemEndY);
+            }
+            double y = above
+                ? sounding.Select(Edge).Append(top).Min() - TupletGap * sp
+                : sounding.Select(Edge).Append(top + StaffHeight * sp).Max() + TupletGap * sp;
+            tuplets.Add(new RenderedTuplet(group.First().First.Duration.Tuplet.Actual,
+                members[0].X - NoteHeadRx * sp, members[^1].X + NoteHeadRx * sp, y, above, HasBracket: !beamed));
+        }
+        return tuplets;
     }
 
     /// <summary>Y of the chord notehead closest to the beam.</summary>

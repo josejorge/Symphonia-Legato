@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 2.1.0
+Version: 2.2.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -88,6 +88,23 @@ Version: 2.1.0
                         IsChecked="{Binding Dotted}">
             <controls:SymbolIcon Symbol="DottedNote"/>
           </ToggleButton>
+          <Button Classes="tool" ToolTip.Tip="Triplets: three notes in the time of two (Ctrl+3). In selection mode, for the selected note" AutomationProperties.Name="Triplet"
+                  Command="{Binding ToggleTupletCommand}" CommandParameter="3"
+                  Classes.on="{Binding IsTriplet}">
+            <controls:SymbolIcon Symbol="Triplet"/>
+          </Button>
+          <Button Classes="tool" Padding="4,2" MinWidth="0" Content="▾" ToolTip.Tip="Other groups: 2, 4, 5, 6 or 7 notes" AutomationProperties.Name="Other tuplets"
+                  Classes.on="{Binding IsOtherTuplet}">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Duplet — 2 in the time of 3 (Ctrl+2)" Command="{Binding ToggleTupletCommand}" CommandParameter="2"/>
+                <MenuItem Header="Quadruplet — 4 in the time of 3 (Ctrl+4)" Command="{Binding ToggleTupletCommand}" CommandParameter="4"/>
+                <MenuItem Header="Quintuplet — 5 in the time of 4 (Ctrl+5)" Command="{Binding ToggleTupletCommand}" CommandParameter="5"/>
+                <MenuItem Header="Sextuplet — 6 in the time of 4 (Ctrl+6)" Command="{Binding ToggleTupletCommand}" CommandParameter="6"/>
+                <MenuItem Header="Septuplet — 7 in the time of 4 (Ctrl+7)" Command="{Binding ToggleTupletCommand}" CommandParameter="7"/>
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
           <ToggleButton Classes="tool" ToolTip.Tip="Enter rests instead of notes (R)" AutomationProperties.Name="Toggle rest"
                         IsChecked="{Binding InputRest}">
             <controls:SymbolIcon Symbol="Rest"/>

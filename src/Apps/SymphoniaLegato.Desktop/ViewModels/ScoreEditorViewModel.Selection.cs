@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -153,6 +153,11 @@ public sealed partial class ScoreEditorViewModel
         if (PastePoint(staff) is not var (measure, tick)) return;
 
         var (pasted, replaced) = Editor.Paste(staff.Id, measure, tick, passage);
+        if (pasted.Count == 0)
+        {
+            Report("Cannot paste here: it would cut a triplet or other tuplet in two");
+            return;
+        }
         var notes = InOrder(staff);
         SelectRun(staff, notes, notes.FindIndex(n => n.Note.Id == pasted[0]), notes.FindIndex(n => n.Note.Id == pasted[^1]));
         _clipboardNotes = SelectedNoteIds;
@@ -171,7 +176,7 @@ public sealed partial class ScoreEditorViewModel
         if (selected.Count > 0)
         {
             var (last, note) = selected[^1];
-            int end = note.TickOffset + note.Duration.Ticks;
+            int end = last.EndOf(note);
             return end < last.TimeSignature.TicksPerMeasure ? (last.Number, end) : (last.Number + 1, 0);
         }
         if (staff.GetMeasure(SelectedMeasure) is not { } measure) return null;
@@ -248,10 +253,12 @@ public sealed partial class ScoreEditorViewModel
     {
         if (Editor is null || FindSelected() is not { } sel) return;
         if (SelectedNoteIds.Count > 1) Report("Select a single note to change its length");
-        else if (duration != sel.Note.Duration)
+        else if (duration != sel.Note.Duration.Plain())
         {
             int? replaced = Editor.ChangeDuration(SelectedStaffId, sel.Measure.Number, sel.Note.Id, duration);
-            if (replaced is null) Report($"Too long: it would cross the end of measure {sel.Measure.Number}");
+            if (replaced is null)
+                Report(sel.Note.TupletGroup is null ? $"Too long: it would cross the end of measure {sel.Measure.Number}"
+                    : $"Too long for this {TupletName(sel.Note.Duration.Tuplet.Actual)}");
             else Report("Length changed" + ReplacedText(replaced.Value));
             DisarmPlayback();
         }
@@ -265,10 +272,11 @@ public sealed partial class ScoreEditorViewModel
 
     private void ShowLengthOf(Note? note)
     {
+        ActiveTuplet = note?.Duration.Tuplet.Actual ?? 0;
         if (note is null) return;
         _showingLength = true;
         Dotted = note.Duration.Dots > 0;
-        SelectedDuration = note.Duration;
+        SelectedDuration = note.Duration.Plain();
         _showingLength = false;
     }
 }

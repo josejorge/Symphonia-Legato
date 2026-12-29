@@ -24,6 +24,22 @@ playback cursor sweep the sheet.
 The **highlighted measure** is where notes typed on the keyboard or played on the piano keys go.
 Click a note to continue after it, or use Alt+Up / Alt+Down to change staff.
 
+### Triplets and other groups
+
+1. Choose the length of the group's notes, e.g. eighth.
+2. Press the **3** button in the palette, or Ctrl+3.
+3. Enter the notes. The first one creates the whole triplet with rests, and the next two replace the rests.
+4. Further notes start new triplets. Press **3** or Ctrl+3 again to go back to normal notes.
+
+The small arrow beside the button offers groups of 2, 4, 5, 6 and 7 notes (Ctrl+2, Ctrl+4 to Ctrl+7).
+Groups of 2 and 4 fill the time of three notes, for music in 6/8 and similar.
+
+- A click above or below a rest of a triplet replaces that rest.
+- Deleting a note leaves a rest. When the last note is deleted, the triplet goes too.
+- In selection mode (N), the button turns the selected note into a triplet of the same total length,
+  or a triplet back into one note.
+- Copying part of a triplet copies its whole rhythm, with rests for the notes you did not select.
+
 ### Changing the length of a note
 
 Click the note, then press **Q** (half as long) or **W** (twice as long), or use the Edit menu.

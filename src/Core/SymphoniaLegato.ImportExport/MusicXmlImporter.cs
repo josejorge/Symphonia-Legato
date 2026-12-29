@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.2.0
+// Version: 3.0.0
 
 using System.Globalization;
 using System.IO.Compression;
@@ -18,12 +18,12 @@ namespace SymphoniaLegato.ImportExport;
 
 /// <summary>
 /// Imports MusicXML (plain or compressed .mxl) into the domain model.
-/// <para>The model holds one voice per staff and no tuplets or grace notes. What cannot be
+/// <para>The model holds one voice per staff and no grace notes. What cannot be
 /// represented is simplified, never silently: see <see cref="Score.ImportWarnings"/>.</para>
 /// </summary>
 public sealed class MusicXmlImporter : IScoreImporter
 {
-    /// <summary>Tuplet notes are rounded to this grid (a 32nd) so bars keep their length.</summary>
+    /// <summary>Notes of an incomplete or nested tuplet are rounded to this grid (a 32nd) so bars keep their length.</summary>
     private const int TupletGrid = (int)NoteValue.ThirtySecond;
     /// <summary>What releases before 4.0 wrote; their files printed a tempo mark on every score.</summary>
     private const string LegacySoftwareName = "Symphonia Legato 1.0";
@@ -159,6 +159,10 @@ public sealed class MusicXmlImporter : IScoreImporter
     /// <summary>A note with its position in the measure, before voices are reduced to one.</summary>
     private sealed record Timed(int Start, int End, string Voice, Note Note)
     {
+        /// <summary>The written length of a tuplet note, e.g. a triplet eighth.</summary>
+        public Duration? Tuplet { get; init; }
+        public bool StartsTuplet { get; init; }
+        public bool EndsTuplet { get; init; }
         public List<(string Number, bool Start, CurveDirection Direction)> Slurs { get; } = [];
     }
 
@@ -172,9 +176,12 @@ public sealed class MusicXmlImporter : IScoreImporter
         // A clef written at the end of a bar belongs to the next one.
         private readonly Dictionary<int, Clef> _pendingClefs = new();
 
-        private int Ticks(string? divisions) =>
+        // Not rounded: the parts of a triplet must still add up to its beat.
+        private double Ticks(string? divisions) =>
             double.TryParse(divisions, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
-                ? (int)Math.Round(d * Duration.Quarter.Ticks / _divisions) : 0;
+                ? d * Duration.Quarter.Ticks / _divisions : 0;
+
+        private static int Nearest(double ticks) => (int)Math.Round(ticks);
 
         public void Read(XElement partEl)
         {
@@ -196,15 +203,15 @@ public sealed class MusicXmlImporter : IScoreImporter
 
             var timed = part.Staves.Select(_ => new List<Timed>()).ToList();
             Timed? last = null;
-            int position = 0;
+            double position = 0;
 
             foreach (var el in measureEl.Elements())
                 switch (el.Name.LocalName)
                 {
-                    case "attributes": ReadAttributes(el, measures, position); break;
+                    case "attributes": ReadAttributes(el, measures, Nearest(position)); break;
                     case "backup":     position = Math.Max(0, position - Ticks(el.Element("duration")?.Value)); break;
                     case "forward":    position += Ticks(el.Element("duration")?.Value); break;
-                    case "direction":  ReadDirection(el, measures, position); break;
+                    case "direction":  ReadDirection(el, measures, Nearest(position)); break;
                     case "barline":    ReadBarline(el, measures); break;
                     case "note":       last = ReadNote(el, timed, last, ref position); break;
                 }
@@ -265,7 +272,7 @@ public sealed class MusicXmlImporter : IScoreImporter
             return clef with { OctaveShift = shift };
         }
 
-        private Timed? ReadNote(XElement el, List<List<Timed>> timed, Timed? last, ref int position)
+        private Timed? ReadNote(XElement el, List<List<Timed>> timed, Timed? last, ref double position)
         {
             if (el.Element("grace") is not null || el.Element("cue") is not null) { losses.Graces++; return last; }
 
@@ -276,15 +283,19 @@ public sealed class MusicXmlImporter : IScoreImporter
                 return last;
             }
 
-            int start = position, ticks = Ticks(el.Element("duration")?.Value);
-            position += ticks;
+            double from = position;
+            position += Ticks(el.Element("duration")?.Value);
+            int start = Nearest(from), ticks = Nearest(position) - start;
 
             var type = MusicXmlNames.NoteTypeOf(el.Element("type")?.Value);
-            if (el.Element("time-modification") is not null)
+            Duration? tuplet = null;
+            if (el.Element("time-modification") is { } modification)
             {
-                losses.Tuplets++;
-                int Round(int t) => (int)Math.Round((double)t / TupletGrid) * TupletGrid;
-                (start, ticks) = (Round(start), Round(start + ticks) - Round(start));
+                var ratio = new TupletRatio(ParseInt(modification.Element("actual-notes")?.Value, 0),
+                    ParseInt(modification.Element("normal-notes")?.Value, 0));
+                // Without a readable type or ratio the length alone is used, rounded.
+                if (ratio.IsTuplet) tuplet = new Duration(type ?? default, el.Elements("dot").Count(), ratio);
+                else tuplet = default(Duration);
             }
             else if (type is { } value && pitch is not null)
                 // The written value is exact; <duration> may be rounded by its divisions.
@@ -310,8 +321,10 @@ public sealed class MusicXmlImporter : IScoreImporter
                             ? syllable : LyricSyllable.Single
                     });
 
-            var result = new Timed(start, start + ticks, el.Element("voice")?.Value ?? "1", note);
             var notations = el.Elements("notations").ToList();
+            bool TupletMark(string edge) => notations.Elements("tuplet").Any(t => (string?)t.Attribute("type") == edge);
+            var result = new Timed(start, start + ticks, el.Element("voice")?.Value ?? "1", note)
+                { Tuplet = tuplet, StartsTuplet = TupletMark("start"), EndsTuplet = TupletMark("stop") };
             note.IsTiedTo = el.Elements("tie").Concat(notations.Elements("tied")).Any(t => (string?)t.Attribute("type") == "start");
             note.Fingering = ParseInt(notations.Descendants("fingering").FirstOrDefault()?.Value, 0);
             note.Articulation = notations.Descendants().Select(n => MusicXmlNames.ArticulationOf(n.Name.LocalName))
@@ -346,13 +359,61 @@ public sealed class MusicXmlImporter : IScoreImporter
                 else losses.Voices++;
             }
 
-            foreach (var item in kept)
+            for (int i = 0; i < kept.Count; i++)
             {
+                if (kept[i].Tuplet is not null && TupletFrom(kept, i) is { Count: > 0 } tuplet)
+                {
+                    NoteSequencer.PadTo(measure, tuplet[0].Start);
+                    var group = Guid.NewGuid();
+                    foreach (var member in tuplet)
+                    {
+                        (member.Note.Duration, member.Note.TupletGroup) = (member.Tuplet!.Value, group);
+                        measure.AddNote(member.Note);
+                        ConnectSlurs(staff, measure, member, member.Note);
+                    }
+                    i += tuplet.Count - 1;
+                    continue;
+                }
+                var item = kept[i];
+                if (item.Tuplet is not null)
+                {
+                    losses.Tuplets++;
+                    item = Rounded(item);
+                }
                 if (item.Note.IsRest) { NoteSequencer.PadTo(measure, item.End); continue; }
                 var end = NoteSequencer.Place(measure, item.Note, item.Start, item.End);
                 if (end is null) { losses.Voices++; continue; }
                 ConnectSlurs(staff, measure, item, end);
             }
+        }
+
+        /// <summary>The complete tuplet beginning at an index, or nothing if its notes do not
+        /// add up to one (some were left out, or it is nested in another).</summary>
+        private static List<Timed> TupletFrom(List<Timed> notes, int first)
+        {
+            var members = new List<Timed>();
+            var ratio = notes[first].Tuplet!.Value.Tuplet;
+            int written = 0, unit = int.MaxValue;
+            for (int i = first; i < notes.Count; i++)
+            {
+                var note = notes[i];
+                if (note.Tuplet is not { WrittenTicks: > 0 } duration || duration.Tuplet != ratio) break;
+                if (i > first && (Math.Abs(note.Start - members[^1].End) > 1 || note.StartsTuplet)) break;
+                members.Add(note);
+                written += duration.WrittenTicks;
+                unit = Math.Min(unit, (int)duration.Value);
+                // Files need not mark where a tuplet ends; it does when its notes add up.
+                bool complete = written % (ratio.Actual * unit) == 0;
+                if (note.EndsTuplet || (!notes[first].StartsTuplet && complete)) return complete ? members : [];
+            }
+            return [];
+        }
+
+        private static Timed Rounded(Timed item)
+        {
+            static int Round(int t) => (int)Math.Round((double)t / TupletGrid) * TupletGrid;
+            var rounded = item with { Start = Round(item.Start), End = Round(item.End) };
+            return rounded;
         }
 
         private void ConnectSlurs(int staff, Measure measure, Timed item, Note lastPiece)
@@ -374,7 +435,7 @@ public sealed class MusicXmlImporter : IScoreImporter
         {
             int staff = StaffOf(el);
             var measure = measures[staff];
-            int tick = Math.Max(0, position + Ticks(el.Element("offset")?.Value));
+            int tick = Math.Max(0, position + Nearest(Ticks(el.Element("offset")?.Value)));
             var types = el.Elements("direction-type").Elements().ToList();
 
             foreach (var mark in types.Where(t => t.Name.LocalName == "dynamics").Elements())

@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.6.0
+Version: 1.7.0
 -->
 # Changelog
 
@@ -16,6 +16,25 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [5.2.0] — 2026-12-28
+
+### Added
+- **Triplets and other tuplets** (2, 4, 5, 6 or 7 notes): a **3** button and a menu beside it in the
+  palette, or Ctrl+2 to Ctrl+7. The first note creates the whole group with rests, and the next notes
+  replace those rests. In selection mode the same button divides the selected note, or undoes that.
+- Numbers and brackets are drawn on screen and in PNG, PDF and SVG. Playback, the learning mode, MIDI
+  export, copy and paste, and undo all handle tuplets.
+- Tuplets are saved in `.enscore` and MusicXML, and read from other programs' files, which used to
+  have them rounded. Only incomplete or nested tuplets are still rounded, with a message.
+
+### Changed
+- Deleting a note of a tuplet leaves a rest, so the others keep their beat. The group goes with its last note.
+- MusicXML files use 10080 time units per quarter note, so tuplet lengths are exact.
+- A connected MIDI piano moved to the end of the learning mode's roadmap.
+
+### Removed
+- `TupletEngine`, which nothing used.
 
 ## [5.1.0] — 2026-12-28
 

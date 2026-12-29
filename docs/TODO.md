@@ -22,7 +22,7 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] Button for tempo words (drawn and saved, but no way to add them).
 - [ ] D.C., D.S., segno and coda jumps; repeats played more than twice can be loaded but not entered.
 - [ ] Delete a single dynamic, hairpin or slur other than with Undo.
-- [ ] **No tuplets** in the model, entry or playback. (Ties: done 2026-12-28.)
+- [x] Tuplets in the model, entry and playback (5.2.0).
 - [x] **Overlapping/chord NoteOff timing** — fixed 2026-12-28: events get absolute times and
       are sorted before being written.
 - [ ] **On hold:** scan import through Audiveris, until installing it has been cleared.
@@ -54,7 +54,8 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] Select and copy across both staves at once; copy dynamics and hairpins too.
 - [x] Selection of multiple notes by Shift+click or keyboard (4.2.0).
 - [ ] Selection by dragging a box; length, articulation and accidentals on several notes at once.
-- [ ] Tuplet entry (3, 5, …). (Tie and slur entry: done 2026-12-28.)
+- [x] Tuplet entry (5.2.0).
+- [ ] Tuplets inside tuplets; turning several selected notes into one tuplet.
 - [ ] Insert vs. overwrite entry modes; caret-based step entry indicator.
 - [x] Transpose whole score by semitones — fixed 2026-09-15: Score ▸ Transpose
       submenu (up/down a semitone or an octave), `TransposeScoreCommand`.
@@ -67,7 +68,8 @@ and move notable completions into `CHANGELOG.md`.
       wire an actual SF2 synth (e.g. via a soft-synth) instead of the GS Wavetable.
 - [ ] Per-staff instrument change reflected live in playback.
 - [ ] Loop region: choose the measures on the sheet. The engine stores the limits but does not obey them yet.
-- [ ] MIDI piano as input for the learning mode and for writing notes.
+- [ ] Recognise triplets when opening MIDI files; they are fitted to plain note values now.
+- [ ] MIDI piano as input for the learning mode and for writing notes (low priority).
 - [x] Count-in is now sample-accurate — fixed 2026-09-15:
       `ScoreToMidiConverter.Convert(includeCountIn: true)` bakes a one-bar
       click prefix into the MIDI itself (shifting every other track later by

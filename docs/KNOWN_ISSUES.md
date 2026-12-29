@@ -10,7 +10,7 @@ that misbehaves), not missing features.
 
 - No drag-to-edit, cut/copy/paste or multi-note selection, so Transpose works only on the
   whole score.
-- One voice per staff, and no tuplets or grace notes.
+- One voice per staff, and no grace notes. Tuplets cannot contain other tuplets.
 
 ## Playback
 
@@ -27,7 +27,8 @@ that misbehaves), not missing features.
 ## Import/export
 
 - Files from other programs are simplified to what the editor can hold: extra voices that do
-  not line up and grace notes are left out, and tuplets are rounded. The status bar says so.
+  not line up and grace notes are left out, and incomplete or nested tuplets are rounded. The status bar says so.
+- Triplets in MIDI files are fitted to plain note values.
 - MIDI drum tracks are left out.
 
 ## App / UX

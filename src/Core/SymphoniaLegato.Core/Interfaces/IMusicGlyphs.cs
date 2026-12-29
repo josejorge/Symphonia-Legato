@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.0.1
 
 namespace SymphoniaLegato.Core.Interfaces;
 
@@ -26,7 +26,8 @@ public enum MusicSymbol
     RestBreve = 0xE4E2, RestWhole, RestHalf, RestQuarter, Rest8, Rest16, Rest32, Rest64, Rest128,
     DynamicP = 0xE520, DynamicM, DynamicF, DynamicR, DynamicS, DynamicZ,
     Trill = 0xE566, Turn, Mordent = 0xE56D,
-    SnapPizzicatoAbove = 0xE631, SnapPizzicatoBelow = 0xE630
+    SnapPizzicatoAbove = 0xE631, SnapPizzicatoBelow = 0xE630,
+    TupletDigit0 = 0xE880 // digits 1 to 9 follow
 }
 
 /// <summary>Outlines and sizes of the music font's symbols.</summary>

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -107,7 +107,12 @@ public sealed class RenderedMeasure
     public IReadOnlyList<RenderedDynamic> Dynamics { get; init; } = [];
     public IReadOnlyList<RenderedTempo> TempoMarkings { get; init; } = [];
     public IReadOnlyList<RenderedBeam> Beams { get; init; } = [];
+    public IReadOnlyList<RenderedTuplet> Tuplets { get; init; } = [];
 }
+
+/// <summary>The number of a triplet or other tuplet. Notes that are not under one beam also get
+/// a bracket, from StartX to EndX. Y is the bracket's line and the number's centre.</summary>
+public sealed record RenderedTuplet(int Number, double StartX, double EndX, double Y, bool Above, bool HasBracket);
 
 /// <summary>One measure's piece of an ending bracket. An open bracket has no hook at its end.</summary>
 public sealed record RenderedEnding(string Text, bool IsFirst, bool IsLast, bool IsClosed);
@@ -176,6 +181,8 @@ public sealed class RenderedNoteElement
     /// <summary>Duration of this note in ticks (for the playback cursor).</summary>
     public int DurationTicks { get; init; }
     public bool IsRest { get; init; }
+    /// <summary>Part of a tuplet: a rest here is a place for a note.</summary>
+    public bool InTuplet { get; init; }
 
     // Ledger lines
     public bool NeedsLedgerLines { get; init; }

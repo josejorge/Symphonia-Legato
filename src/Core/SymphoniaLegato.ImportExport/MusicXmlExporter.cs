@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using System.Globalization;
 using System.Text;
@@ -46,8 +46,9 @@ public sealed class MusicXmlExporter : IScoreExporter
         _logger.LogInformation("Exported MusicXML for '{Title}'", score.Title);
     }
 
-    /// <summary>MusicXML time units per quarter note.</summary>
-    private const int Divisions = 256;
+    /// <summary>MusicXML time units per quarter note. Divisible by 3, 5, 7 and 9, so tuplet
+    /// lengths are whole numbers, and by 32 for 128th notes.</summary>
+    private const int Divisions = 10080;
     /// <summary>Voices reserved per staff, the numbering other notation programs use (1, 5, 9…).</summary>
     private const int VoicesPerStaff = 4;
     /// <summary>MusicXML allows slur numbers 1–16 for slurs that overlap.</summary>
@@ -58,7 +59,10 @@ public sealed class MusicXmlExporter : IScoreExporter
     /// <summary>Written to every file; the importer recognises older files by its absence.</summary>
     internal const string SoftwareName = "Symphonia Legato";
 
-    private static int Div(int ticks) => ticks * Divisions / Duration.Quarter.Ticks;
+    private static int Div(int ticks) => (int)Math.Round((double)ticks * Divisions / Duration.Quarter.Ticks);
+
+    private static long Div(Duration duration) =>
+        (long)Math.Round((double)duration.Exact * Divisions / Duration.Quarter.Exact);
 
     private static XElement? Optional(string name, string value) =>
         string.IsNullOrWhiteSpace(value) ? null : new XElement(name, value);
@@ -204,18 +208,19 @@ public sealed class MusicXmlExporter : IScoreExporter
             return end;
         }
 
-        int tick0 = 0;
         foreach (var note in measure.Notes.OrderBy(n => n.TickOffset))
         {
             WriteDirections(note.TickOffset, note.TickOffset);
+            var tuplet = note.TupletGroup is { } group ? measure.TupletOf(group) : [];
+            var edge = tuplet.Count == 0 ? default : (Starts: tuplet[0] == note, Ends: tuplet[^1] == note);
             if (note.Pitch is { } root)
             {
-                el.Add(BuildNote(note, root, false, spans, where));
+                el.Add(BuildNote(note, root, false, spans, where, edge));
                 foreach (var pitch in note.ChordNotes) el.Add(BuildNote(note, pitch, true, spans, where));
             }
-            else el.Add(BuildNote(note, null, false, spans, where));
-            tick0 = note.TickOffset + note.Duration.Ticks;
+            else el.Add(BuildNote(note, null, false, spans, where, edge));
         }
+        int tick0 = measure.UsedTicks;
         WriteDirections(int.MaxValue, tick0);
         // An unfinished measure still has to last its full length for other programs.
         if (tick0 < end) el.Add(new XElement("forward", new XElement("duration", Div(end - tick0)), where));
@@ -289,7 +294,8 @@ public sealed class MusicXmlExporter : IScoreExporter
 
     // ── Elements ──────────────────────────────────────────────────────
 
-    private static XElement BuildNote(Note note, Pitch? pitch, bool isChordTone, Spans spans, object?[] where)
+    private static XElement BuildNote(Note note, Pitch? pitch, bool isChordTone, Spans spans, object?[] where,
+        (bool Starts, bool Ends) tuplet = default)
     {
         // Within a chord, only pitches that the next chord repeats are tied.
         bool tieStart = pitch is { } p1 && spans.TieStarts.Contains(note.Id) && spans.Neighbours[note.Id].Contains(p1.MidiNumber);
@@ -300,6 +306,8 @@ public sealed class MusicXmlExporter : IScoreExporter
         if (tieStart) notations.Add(new XElement("tied", new XAttribute("type", "start")));
         if (!isChordTone)
         {
+            if (tuplet.Starts) notations.Add(new XElement("tuplet", new XAttribute("type", "start")));
+            if (tuplet.Ends)   notations.Add(new XElement("tuplet", new XAttribute("type", "stop")));
             notations.Add(spans.Slurs[note.Id]);
             if (MusicXmlNames.ArticulationPath(note.Articulation) is { } path)
                 notations.Add(Enumerable.Reverse(path).Aggregate((XElement?)null, (inner, name) => new XElement(name, inner)));
@@ -315,12 +323,14 @@ public sealed class MusicXmlExporter : IScoreExporter
                     p.Accidental != Accidental.Natural ? new XElement("alter", (int)p.Accidental) : null,
                     new XElement("octave", p.Octave))
                 : new XElement("rest"),
-            new XElement("duration", Div(note.Duration.Ticks)),
+            new XElement("duration", Div(note.Duration)),
             tieStop  ? new XElement("tie", new XAttribute("type", "stop"))  : null,
             tieStart ? new XElement("tie", new XAttribute("type", "start")) : null,
             where[0],
             new XElement("type", MusicXmlNames.NoteType(note.Duration.Value)),
             Enumerable.Range(0, note.Duration.Dots).Select(_ => new XElement("dot")),
+            note.Duration.Tuplet is { IsTuplet: true } ratio
+                ? new XElement("time-modification", new XElement("actual-notes", ratio.Actual), new XElement("normal-notes", ratio.Normal)) : null,
             where[1],
             notations.HasElements ? notations : null,
             isChordTone ? null : note.Lyrics.Select(l => new XElement("lyric", new XAttribute("number", l.Verse),

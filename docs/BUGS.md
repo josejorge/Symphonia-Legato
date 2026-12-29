@@ -284,3 +284,14 @@ inherited. Do not reintroduce a global `TextBlock` or `RadioButton` colour. File
 Root cause: playback, cursor and metronome each assumed that time and paper position are the same.
 Fix: all of them use `PlaybackOrder`; convert with `ToWritten` / `ToPlayed`, never add up measures
 directly. File: `PlaybackOrder.cs`.
+
+[Internal] **Triplet lengths do not divide evenly** — Symptom (prevented): a triplet eighth is 341.33 ticks,
+so adding rounded lengths loses a tick per beat, and rounding up makes a note overlap the next one, which
+silences a repeated note. Root cause: a quarter is 1024 ticks, not divisible by 3, 5 or 7.
+Fix: add up `Duration.Exact` and round the sum; `Duration.Ticks` rounds down; use `Measure.EndOf` for where a
+note ends. File: `Duration.cs`, `Measure.cs`.
+
+[External] **Blank taskbar icon on Windows** — Symptom: the taskbar shows the generic program icon although the
+window and the `.exe` have the right one. Root cause: Windows caches icons per file path, and can keep a blank one
+for a folder it first saw too early; the same program in another folder shows the right icon at once.
+Workaround: close and reopen the program, start it from another folder, or restart Windows Explorer. File: none.

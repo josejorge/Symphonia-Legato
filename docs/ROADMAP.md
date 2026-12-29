@@ -95,7 +95,7 @@
 - [ ] Copy both staves at once
 - [x] Music font; repeat signs, endings and bar lines, obeyed by playback (5.0.0)
 - [ ] Tempo words from the palette
-- [ ] Tuplets
+- [x] Tuplets: entry, drawing, playback and files (5.2.0)
 - [ ] Autosave and crash recovery
 
 ## Phase 7 — Rescue old paper scores
@@ -115,9 +115,10 @@ Shows which piano keys to press while the sheet plays.
 
 - [x] Keys lit for as long as the note lasts, one colour per hand; next keys paler; finger numbers (5.1.0, desktop)
 - [x] Wait mode, with the app playing the hand that is not practised (5.1.0, desktop)
-- [ ] Press the keys on a connected MIDI piano instead of on the screen
 - [ ] Loop a few measures
 - [ ] Build and run the Android app on a real device (needed before the next item)
 - [ ] The same mode on Android, which has no on-screen piano yet. `Performance` and `PlaybackOrder` are shared already.
+- [ ] Idea: hear an acoustic piano through the microphone (single notes are realistic, chords are hard)
+- [ ] Press the keys on a connected MIDI piano instead of on the screen (low priority)
 
 Features to take from MuseScore and Audiveris, and their order: [FEATURE_PORTING.md](FEATURE_PORTING.md).

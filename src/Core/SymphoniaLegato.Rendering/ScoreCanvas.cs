@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.1.0
+// Version: 3.1.1
 
 using Avalonia;
 using Avalonia.Controls;
@@ -556,8 +556,8 @@ public sealed class ScoreCanvas : Control
         double space = nearest.Height / 4.0;
         var hit = nearest.Measures.Last(m => pos.X >= m.X);
         int position = YToStaffPosition(pos.Y, nearest.Y, space);
-        // Straight above or below a note means "same beat": build a chord.
-        var column = hit.Elements.FirstOrDefault(e => !e.IsRest && Math.Abs(e.X - pos.X) < space * 0.75);
+        // Straight above or below a note means "same beat": build a chord, or fill a tuplet's rest.
+        var column = hit.Elements.FirstOrDefault(e => (!e.IsRest || e.InTuplet) && Math.Abs(e.X - pos.X) < space * 0.75);
         int index = hit.Elements.Count(e => e.X < pos.X);
         double x = column?.X ?? Math.Max(pos.X, hit.NotesStartX + space);
         return new Hit(nearest, hit, position, x, pageY, index, null, column?.NoteId);

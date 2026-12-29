@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.1.0
+// Version: 3.2.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -307,8 +307,11 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleRest() => InputRest = !InputRest;
 
-    partial void OnInputModeChanged(bool value) =>
+    partial void OnInputModeChanged(bool value)
+    {
+        if (value) ActiveTuplet = 0; // it was showing the selected note's tuplet
         Report(value ? "Note entry mode" : "Selection mode: the palette now changes the selected note — press N to enter notes again");
+    }
 
     /// <summary>While entering notes: arms an accidental for the next one (choosing it again
     /// cancels it). In selection mode: changes the selected note straight away.</summary>
@@ -367,6 +370,12 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
         var written = StaffPositionCalculator.FromStaffPosition(staffPosition, clef, keySig);
 
+        // On the beat of a tuplet's rest: that is the rest to replace.
+        if (chordNoteId is { } restId && measure.Notes.FindIndex(n => n.Id == restId && n.IsRest) is >= 0 and var restIndex)
+        {
+            Enter(staff, measure, restIndex, written, onlyIntoEmptyMeasure: true);
+            return;
+        }
         if (chordNoteId is { } chordId && !InputRest)
         {
             SetSelection(staffId, measureNumber, chordId);
@@ -446,7 +455,10 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     /// Returns true if something was written.</summary>
     private bool Enter(Staff staff, Measure measure, int index, Pitch written, bool onlyIntoEmptyMeasure)
     {
-        int needed = SelectedDuration.Ticks;
+        var place = TupletPlace(measure, index);
+        var ratio = ActiveTuplet > 0 ? TupletRatio.For(ActiveTuplet) : default;
+        int needed = place is not null ? 0
+            : ratio.IsTuplet ? (int)SelectedDuration.Value * ratio.Normal : SelectedDuration.Ticks;
 
         if (needed > measure.RemainingTicks)
         {
@@ -483,7 +495,12 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             return false;
         }
 
-        Editor!.InsertNote(staff.Id, measure.Number, index, note);
+        if (place is not null)
+        {
+            if (!WriteInTuplet(staff, measure, place, note)) return false;
+        }
+        else if (ratio.IsTuplet) Editor!.AddTuplet(staff.Id, measure.Number, index, note, ratio);
+        else Editor!.InsertNote(staff.Id, measure.Number, index, note);
         SetSelection(staff.Id, measure.Number, note.Id);
         DisarmPlayback();
         if (note.Pitch is { } entered) _ = _playback.PreviewNoteAsync(entered); // audible feedback
@@ -537,6 +554,12 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     {
         if (SelectedNoteIds.Count > 1) { DeleteAllSelected(); return; }
         if (Editor is null || FindSelected() is not { } sel) return;
+        if (sel.Note is { IsRest: true, TupletGroup: { } group } && sel.Measure.TupletOf(group).Any(n => !n.IsRest))
+        {
+            string name = TupletName(sel.Note.Duration.Tuplet.Actual);
+            Report($"This rest completes a {name}. To remove the {name}, delete its notes");
+            return;
+        }
         int index = sel.Measure.Notes.IndexOf(sel.Note);
         Guid? previous = index > 0 ? sel.Measure.Notes[index - 1].Id : null;
         Editor.DeleteNote(SelectedStaffId, sel.Measure.Number, sel.Note.Id);

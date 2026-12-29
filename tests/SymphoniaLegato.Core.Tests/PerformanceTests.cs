@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using FluentAssertions;
 using SymphoniaLegato.Core.Models;
@@ -44,5 +44,22 @@ public sealed class PerformanceTests
 
         Performance.Of(staff, PlaybackOrder.Of(staff.Measures)).Select(n => (n.Start, n.End))
             .Should().Equal((0, 2048), (4096, 4096 + 2048));
+    }
+
+    [Fact]
+    public void RepeatedTripletNotes_NeverOverlap_AndEndOnTheBeat()
+    {
+        var score = Score.CreatePianoScore("Test");
+        var measure = score.Parts[0].Staves[0].GetOrAddMeasure(1, TimeSignature.Common);
+        var group = Guid.NewGuid();
+        for (int i = 0; i < 5; i++)
+            measure.AddNote(new Note { Pitch = new Pitch(NoteName.C, Accidental.Natural, 4), TupletGroup = group,
+                Duration = new Duration(NoteValue.Sixteenth, 0, TupletRatio.For(5)) });
+
+        var played = Performance.Of(score, PlaybackOrder.Of(score)).OrderBy(n => n.Start).ToList();
+        played.Should().HaveCount(5);
+        // An overlap would silence the second of two equal notes.
+        played.Zip(played.Skip(1)).Should().OnlyContain(p => p.First.End <= p.Second.Start && p.Second.Start - p.First.End <= 1);
+        played[^1].End.Should().BeInRange(1023, 1024);
     }
 }

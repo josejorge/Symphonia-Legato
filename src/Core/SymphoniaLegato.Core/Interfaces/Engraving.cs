@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -33,6 +33,8 @@ public static class Engraving
     private const double BracketWidth = 0.14, BraceGap = 0.25;
     /// <summary>Height above the staff of an ending's bracket, and the length of its hooks.</summary>
     public const double EndingHeight = 4.4, EndingHook = 1.3;
+    /// <summary>Length of a tuplet bracket's hooks, and the free space on each side of its number.</summary>
+    private const double TupletHook = 0.7, TupletNumberGap = 0.35;
     /// <summary>Room the repeat sign needs beside the notes.</summary>
     public const double RepeatSignWidth = ThickBar + BarGap + ThinBar + BarGap + 0.42;
 
@@ -65,6 +67,16 @@ public static class Engraving
             if (ending is { IsLast: true, IsClosed: true }) yield return new Stroke(right, y, right, hook, width);
         }
 
+        foreach (var t in m.Tuplets.Where(t => t.HasBracket))
+        {
+            double width = BracketWidth * sp, hook = t.Y + (t.Above ? 1 : -1) * TupletHook * sp;
+            double middle = (t.StartX + t.EndX) / 2, gap = (TupletNumberWidth(t.Number) / 2 + TupletNumberGap) * sp;
+            yield return new Stroke(t.StartX, hook, t.StartX, t.Y, width);
+            yield return new Stroke(t.StartX, t.Y, middle - gap, t.Y, width);
+            yield return new Stroke(middle + gap, t.Y, t.EndX, t.Y, width);
+            yield return new Stroke(t.EndX, t.Y, t.EndX, hook, width);
+        }
+
         foreach (var el in m.Elements.Where(e => !e.IsRest))
         {
             foreach (var (x, position) in Heads(el))
@@ -77,6 +89,9 @@ public static class Engraving
                 yield return new Stroke(el.StemX, el.StemStartY, el.StemX, el.StemEndY, StemWidth * sp);
         }
     }
+
+    /// <summary>About one staff space per digit; close enough to leave room in a bracket.</summary>
+    private static double TupletNumberWidth(int number) => number >= 10 ? 2.2 : 1.1;
 
     private static double Width(NoteValue value) => value >= NoteValue.Whole ? 1.5 : 1.3;
 
@@ -187,6 +202,18 @@ public static class Engraving
         foreach (var el in m.Elements)
             foreach (var symbol in el.IsRest ? Rest(el, top, sp, font) : NoteSymbols(el, top, sp, font))
                 yield return symbol;
+
+        foreach (var t in m.Tuplets)
+        {
+            var digits = Digits(t.Number).Select(d => d - MusicSymbol.TimeDigit0 + MusicSymbol.TupletDigit0).ToList();
+            double x = (t.StartX + t.EndX) / 2 - digits.Sum(font.Advance) / 2 * sp;
+            foreach (var digit in digits)
+            {
+                var box = font.Bounds(digit);
+                yield return new PlacedSymbol(digit, x, t.Y - (box.Top + box.Bottom) / 2 * sp);
+                x += font.Advance(digit) * sp;
+            }
+        }
 
         foreach (var dynamic in m.Dynamics)
         {

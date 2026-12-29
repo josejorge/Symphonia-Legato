@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 3.0.0
 
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -111,5 +111,75 @@ public sealed class MusicXmlRoundTripTests
             new Pitch(NoteName.E, Accidental.Natural, 4),
             new Pitch(NoteName.G, Accidental.Natural, 4)
         ]);
+    }
+
+    // ── Tuplets ───────────────────────────────────────────────────────
+
+    private static string Show(Measure m) => string.Join(" ", m.Notes.Select(n => $"{(n.IsRest ? "R" : n.Pitch!.Value.Name.ToString())}:{n.Duration}"));
+
+    [Theory]
+    [InlineData(2), InlineData(3), InlineData(5), InlineData(6), InlineData(7), InlineData(9)]
+    public async Task RoundTrip_PreservesTuplets(int notes)
+    {
+        var score = Score.CreatePianoScore("Test");
+        var measure = score.Parts[0].Staves[0].GetOrAddMeasure(1, TimeSignature.Common);
+        for (int tuplet = 0; tuplet < 2; tuplet++) // back to back, to see that they stay two
+        {
+            var group = Guid.NewGuid();
+            for (int i = 0; i < notes; i++)
+                measure.AddNote(new Note
+                {
+                    Duration = new Duration(NoteValue.Sixteenth, 0, TupletRatio.For(notes)), TupletGroup = group,
+                    Pitch = i == 1 ? null : new Pitch(NoteName.A, Accidental.Natural, 4)
+                });
+        }
+        measure.AddNote(new Note { Duration = Duration.Eighth, Pitch = new Pitch(NoteName.B, Accidental.Natural, 4) });
+
+        var result = await RoundTripAsync(score);
+
+        result.ImportWarnings.Should().BeEmpty();
+        var read = result.Parts[0].Staves[0].Measures[0];
+        Show(read).Should().Be(Show(measure));
+        read.Notes.Select(n => n.TickOffset).Should().Equal(measure.Notes.Select(n => n.TickOffset));
+        read.Notes.GroupBy(n => n.TupletGroup).Select(g => g.Count()).Should().Equal(notes, notes, 1);
+    }
+
+    private async Task<Score> ReadNotesAsync(int divisions, string notes)
+    {
+        string xml = $"""
+            <score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+            <part id="P1"><measure number="1"><attributes><divisions>{divisions}</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+            {notes}</measure></part></score-partwise>
+            """;
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xml));
+        return await _importer.ImportFromStreamAsync(stream);
+    }
+
+    private static string XmlNote(string step, int duration, string type, string rest = "") =>
+        $"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>{duration}</duration><voice>1</voice><type>{type}</type>{rest}</note>";
+    private const string InThree = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+
+    [Fact]
+    public async Task ForeignTriplets_WithoutStartAndStopMarks_AreRecognised()
+    {
+        var score = await ReadNotesAsync(6,
+            XmlNote("C", 2, "eighth", InThree) + XmlNote("D", 2, "eighth", InThree) + XmlNote("E", 2, "eighth", InThree)
+            + XmlNote("F", 4, "quarter", InThree) + XmlNote("G", 2, "eighth", InThree) + XmlNote("A", 12, "half"));
+        var measure = score.Parts[0].Staves[0].Measures[0];
+        Show(measure).Should().Be("C:Eighth[3:2] D:Eighth[3:2] E:Eighth[3:2] F:Quarter[3:2] G:Eighth[3:2] A:Half");
+        measure.Notes.GroupBy(n => n.TupletGroup).Select(g => g.Count()).Should().Equal(3, 2, 1);
+        measure.UsedTicks.Should().Be(4096);
+        score.ImportWarnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IncompleteTriplet_IsRounded_WithAWarning()
+    {
+        var score = await ReadNotesAsync(6, XmlNote("C", 2, "eighth", InThree) + XmlNote("D", 2, "eighth", InThree)
+            + "<forward><duration>2</duration></forward>" + XmlNote("E", 6, "quarter"));
+        var measure = score.Parts[0].Staves[0].Measures[0];
+        measure.Notes.Should().OnlyContain(n => n.TupletGroup == null);
+        measure.Notes.Single(n => n.Pitch?.Name == NoteName.E).TickOffset.Should().Be(1024, "what follows keeps its beat");
+        score.ImportWarnings.Should().ContainSingle(w => w.Contains("tuplet"));
     }
 }

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.2.1
 
 using System.Globalization;
 using Avalonia;
@@ -18,7 +18,7 @@ namespace SymphoniaLegato.Desktop.Controls;
 public enum Symbol
 {
     // Notes and rests
-    WholeNote, HalfNote, QuarterNote, EighthNote, SixteenthNote, ThirtySecondNote, DottedNote, Rest,
+    WholeNote, HalfNote, QuarterNote, EighthNote, SixteenthNote, ThirtySecondNote, DottedNote, Triplet, Rest,
     // Marks
     Sharp, Flat, Natural, Staccato, Accent, Tenuto, Fermata, Marcato, Tie, Slur, Crescendo, Diminuendo,
     // Score structure
@@ -63,6 +63,7 @@ public sealed class SymbolIcon : Control
         [Symbol.SixteenthNote]    = new(Stem(8, 18) + Flags(8, 2), Head(8, 18)),
         [Symbol.ThirtySecondNote] = new(Stem(8, 18) + Flags(8, 3), Head(8, 18)),
         [Symbol.DottedNote]       = new(Stem(8, 18), Head(8, 18) + Dot(17.5, 18)),
+        [Symbol.Triplet]          = new("M3,18 V12 H7 M17,12 H21 V18", Text: "3"),
         [Symbol.Rest]             = new("M10,3.5 L14.5,9 C11,11.5 11.5,12.5 15.5,16.5 C11,14.8 9,17 13,21"),
 
         [Symbol.Sharp]      = new("M9,4 V21 M15,3 V20 M6,10 L18,7 M6,17 L18,14"),

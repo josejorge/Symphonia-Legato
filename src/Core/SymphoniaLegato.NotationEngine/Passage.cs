@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -12,7 +12,8 @@ namespace SymphoniaLegato.NotationEngine;
 
 /// <summary>
 /// What Copy puts on the clipboard. Notes follow each other without gaps: beats that were
-/// left blank between two copied notes become rests, so the rhythm survives pasting.
+/// left blank between two copied notes become rests, so the rhythm survives pasting. A tuplet
+/// is always copied whole, with rests for the notes that were not selected.
 /// </summary>
 public sealed class Passage
 {
@@ -32,14 +33,16 @@ public sealed class Passage
         int measureStart = 0, end = 0;
         foreach (var measure in staff.Measures.OrderBy(m => m.Number))
         {
-            foreach (var note in measure.Notes.Where(n => noteIds.Contains(n.Id)))
+            var tuplets = measure.Notes.Where(n => noteIds.Contains(n.Id)).Select(n => n.TupletGroup).OfType<Guid>().ToHashSet();
+            foreach (var note in measure.Notes.Where(n => noteIds.Contains(n.Id) || (n.TupletGroup is { } g && tuplets.Contains(g))))
             {
                 int start = measureStart + note.TickOffset;
                 if (passage._notes.Count > 0)
                     passage._notes.AddRange(NoteSequencer.Decompose(start - end).Select(d => new Note { Duration = d }));
-                indexOf[note.Id] = passage._notes.Count;
-                passage._notes.Add(note.Copy());
-                end = start + note.Duration.Ticks;
+                bool chosen = noteIds.Contains(note.Id);
+                if (chosen) indexOf[note.Id] = passage._notes.Count;
+                passage._notes.Add(chosen ? note.Copy() : note.ToRest().Copy());
+                end = measureStart + measure.EndOf(note);
             }
             measureStart += measure.TimeSignature.TicksPerMeasure;
         }
@@ -57,6 +60,11 @@ public sealed class Passage
     internal (List<Note> Notes, List<Slur> Slurs) Instantiate()
     {
         var notes = _notes.Select(n => n.Copy()).ToList();
+        foreach (var tuplet in notes.Where(n => n.TupletGroup is not null).GroupBy(n => n.TupletGroup).ToList())
+        {
+            var group = Guid.NewGuid();
+            foreach (var note in tuplet) note.TupletGroup = group;
+        }
         var slurs = _slurs.Select(s => new Slur
         {
             StartNoteId = notes[s.From].Id, EndNoteId = notes[s.To].Id, Direction = s.Direction

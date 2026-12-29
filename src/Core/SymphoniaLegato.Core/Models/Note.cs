@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -30,6 +30,10 @@ public sealed class Note
 
     public Duration Duration { get; set; }
     public int TickOffset { get; set; }
+
+    /// <summary>Notes and rests of one tuplet share this value and follow each other in one
+    /// measure. A tuplet is always complete: what is not played is a rest.</summary>
+    public Guid? TupletGroup { get; set; }
 
     public bool IsRest => Pitch is null;
     /// <summary>Derived: the previous note is tied into this one (set by ScorePostProcessor).</summary>
@@ -86,7 +90,7 @@ public sealed class Note
         var copy = new Note
         {
             Id = keepId ? Id : Guid.NewGuid(),
-            Pitch = Pitch, Duration = Duration, TickOffset = TickOffset, IsTiedTo = IsTiedTo,
+            Pitch = Pitch, Duration = Duration, TickOffset = TickOffset, TupletGroup = TupletGroup, IsTiedTo = IsTiedTo,
             Articulation = Articulation, Hand = Hand, PitchBend = PitchBend, Velocity = Velocity, Fingering = Fingering
         };
         copy.ChordNotes.AddRange(ChordNotes);
@@ -96,6 +100,9 @@ public sealed class Note
         }));
         return copy;
     }
+
+    /// <summary>A rest standing exactly where this note is.</summary>
+    public Note ToRest() => new() { Id = Id, Duration = Duration, TickOffset = TickOffset, TupletGroup = TupletGroup, Hand = Hand };
 
     public override string ToString() =>
         IsRest ? $"Rest({Duration})" : $"{Pitch}({Duration})";

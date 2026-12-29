@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Models;
@@ -15,7 +15,7 @@ namespace SymphoniaLegato.NotationEngine;
 /// Stateful score editor that wraps a <see cref="Score"/> and exposes
 /// command-based mutation with full undo/redo support.
 /// </summary>
-public sealed class ScoreEditor
+public sealed partial class ScoreEditor
 {
     private readonly ILogger<ScoreEditor> _logger;
     private readonly Stack<IScoreCommand> _undoStack = new();
@@ -111,8 +111,14 @@ public sealed class ScoreEditor
     public void AddChordPitch(Guid staffId, int measureNumber, Guid noteId, Pitch pitch) =>
         Execute(new AddChordPitchCommand(staffId, measureNumber, noteId, pitch));
 
-    public void DeleteNote(Guid staffId, int measureNumber, Guid noteId) =>
-        Execute(new DeleteNoteCommand(staffId, measureNumber, noteId));
+    /// <summary>Deletes a note and moves later ones up. In a tuplet it becomes a rest instead,
+    /// see <see cref="DeleteNotes"/>.</summary>
+    public void DeleteNote(Guid staffId, int measureNumber, Guid noteId)
+    {
+        if (FindStaff(staffId)?.GetMeasure(measureNumber)?.Notes.Find(n => n.Id == noteId)?.TupletGroup is not null)
+            DeleteNotes(staffId, new HashSet<Guid> { noteId });
+        else Execute(new DeleteNoteCommand(staffId, measureNumber, noteId));
+    }
 
     // ── Several notes at once ─────────────────────────────────────────
 
@@ -122,12 +128,18 @@ public sealed class ScoreEditor
     /// of what follows.
     /// </summary>
     /// <returns>How many notes were replaced, or null (nothing changed) if the new length
-    /// would cross the bar line.</returns>
+    /// would cross the bar line, or the end of the note's tuplet.</returns>
     public int? ChangeDuration(Guid staffId, int measureNumber, Guid noteId, Duration duration)
     {
         if (FindStaff(staffId) is not { } staff || staff.GetMeasure(measureNumber) is not { } measure
-            || measure.Notes.Find(n => n.Id == noteId) is not { } note
-            || note.TickOffset + duration.Ticks > measure.TimeSignature.TicksPerMeasure) return null;
+            || measure.Notes.Find(n => n.Id == noteId) is not { } note) return null;
+        if (note.TupletGroup is not null)
+        {
+            var member = note.Copy(keepId: true);
+            member.Duration = duration;
+            return SetInTuplet(staffId, measureNumber, noteId, member);
+        }
+        if (note.TickOffset + duration.Ticks > measure.TimeSignature.TicksPerMeasure) return null;
         var changed = note.Copy(keepId: true);
         changed.Duration = duration;
         var writer = new PassageWriter(staff, measureNumber, note.TickOffset, [changed]);
@@ -136,13 +148,14 @@ public sealed class ScoreEditor
     }
 
     /// <summary>Writes a copied passage over a staff from a beat, adding measures at the end
-    /// if it needs them.</summary>
-    /// <returns>The pasted notes and rests in order, and how many notes they replaced.</returns>
+    /// if it needs them. Nothing is pasted where that would cut a tuplet in two.</summary>
+    /// <returns>The pasted notes and rests in order (none if refused), and how many notes they replaced.</returns>
     public (IReadOnlyList<Guid> Pasted, int Replaced) Paste(Guid staffId, int measureNumber, int tick, Passage passage)
     {
         if (FindStaff(staffId) is not { } staff) return ([], 0);
         var (notes, slurs) = passage.Instantiate();
         var writer = new PassageWriter(staff, measureNumber, tick, notes);
+        if (writer.SplitsTuplet) return ([], 0);
         foreach (var slur in slurs)
         {
             slur.StartMeasure = writer.MeasureOf[slur.StartNoteId];
@@ -153,21 +166,35 @@ public sealed class ScoreEditor
     }
 
     /// <summary>Deletes several notes in one step; later notes in their measures move up,
-    /// as when deleting a single note.</summary>
+    /// as when deleting a single note. A note in a tuplet becomes a rest, so the others keep
+    /// their beat; the tuplet goes when no note is left in it.</summary>
     public void DeleteNotes(Guid staffId, IReadOnlySet<Guid> noteIds) =>
-        Rewrite(staffId, noteIds, $"Delete {noteIds.Count} notes", (_, _) => null);
+        Rewrite(staffId, noteIds, $"Delete {noteIds.Count} note(s)", (measure, note) =>
+            note.TupletGroup is { } group && measure.TupletOf(group).Any(n => !n.IsRest && !noteIds.Contains(n.Id))
+                ? note.ToRest() : null, removeSilentTuplets: true);
 
     /// <summary>Replaces several notes in one step. <paramref name="change"/> receives a copy
     /// it may alter; returning null removes the note.</summary>
     public void ChangeNotes(Guid staffId, IReadOnlySet<Guid> noteIds, string description, Func<Measure, Note, Note?> change) =>
         Rewrite(staffId, noteIds, description, change);
 
-    private void Rewrite(Guid staffId, IReadOnlySet<Guid> noteIds, string description, Func<Measure, Note, Note?> change)
+    private void Rewrite(Guid staffId, IReadOnlySet<Guid> noteIds, string description, Func<Measure, Note, Note?> change,
+        bool removeSilentTuplets = false)
     {
         var contents = (FindStaff(staffId)?.Measures ?? [])
             .Where(m => m.Notes.Any(n => noteIds.Contains(n.Id)))
             .ToDictionary(m => m.Number, m => m.Notes
                 .Select(n => noteIds.Contains(n.Id) ? change(m, n.Copy(keepId: true)) : n).OfType<Note>().ToList());
+        if (removeSilentTuplets)
+            foreach (var notes in contents.Values)
+            {
+                // Rests of a tuplet that just lost its last note. Tuplets nobody touched stay.
+                var touched = notes.Where(n => n.TupletGroup is not null).GroupBy(n => n.TupletGroup)
+                    .Where(g => g.All(n => n.IsRest)).Select(g => g.Key).ToHashSet();
+                touched.IntersectWith(FindStaff(staffId)!.Measures.SelectMany(m => m.Notes)
+                    .Where(n => noteIds.Contains(n.Id)).Select(n => n.TupletGroup));
+                notes.RemoveAll(n => n.TupletGroup is not null && touched.Contains(n.TupletGroup));
+            }
         if (contents.Count > 0) Execute(new RewriteMeasuresCommand(staffId, description, contents));
     }
 

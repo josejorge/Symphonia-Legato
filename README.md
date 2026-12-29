@@ -4,7 +4,7 @@
 
 Created by **Jose Jorge Hernandez**
 
-**Version:** 5.1.0
+**Version:** 5.2.0
 
 Symphonia Legato is a cross-platform, piano-first music notation editor inspired by the classic Encore application. Built with C# (.NET 9), Avalonia UI, and a clean MVVM architecture — lightweight, fast, and fully git-friendly.
 
@@ -14,7 +14,7 @@ Symphonia Legato is a cross-platform, piano-first music notation editor inspired
 
 - **Grand Staff piano editor** — Treble + Bass clef linked as one unit
 - **White-paper engraving** — black notation on a white page (dark app chrome)
-- **Full notation support** — Notes, chords, rests, slurs, dynamics, lyrics, tempo markings (ties are modelled but entry/playback support is still partial; tuplets aren't wired up yet — see `docs/KNOWN_ISSUES.md`)
+- **Full notation support** — Notes, chords, rests, slurs, dynamics, lyrics, tempo markings, ties, triplets and other tuplets, repeats and endings (limits: see `docs/KNOWN_ISSUES.md`)
 - **Automatic note flow** — notes flow across bar lines onto new measures and new lines; no overlap
 - **All standard clefs** — Treble, Bass, Alto, Tenor
 - **All key & time signatures** — C major through all sharps/flats, custom
@@ -56,7 +56,7 @@ Symphonia Legato is a cross-platform, piano-first music notation editor inspired
 | PDF | QuestPDF 2024 |
 | Format | MusicXML 4.0 |
 | Version Control | LibGit2Sharp |
-| Testing | xUnit + FluentAssertions (273 tests) |
+| Testing | xUnit + FluentAssertions (301 tests) |
 
 ---
 
@@ -140,7 +140,7 @@ See [docs/ANDROID.md](docs/ANDROID.md) for full Android setup and deployment gui
 ### Run Tests
 
 ```powershell
-dotnet test SymphoniaLegato.sln   # 273 tests, all passing
+dotnet test SymphoniaLegato.sln   # 301 tests, all passing
 ```
 
 ---

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.3.0
+// Version: 1.4.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -51,7 +51,17 @@ public sealed class Measure
     public IReadOnlyList<int> Endings { get; set; } = [];
 
     /// <summary>Total ticks currently occupied by notes/rests.</summary>
-    public int UsedTicks => Notes.Sum(n => n.Duration.Ticks);
+    public int UsedTicks => Rounded(Notes.Sum(n => n.Duration.Exact));
+
+    // Rounded once, after adding up: three triplet notes fill their beat exactly.
+    private static int Rounded(long exact) => (int)((exact + Duration.Resolution / 2) / Duration.Resolution);
+
+    /// <summary>Where a note ends, which is where the next one begins.</summary>
+    public int EndOf(Note note) =>
+        Notes.IndexOf(note) is >= 0 and var i && i + 1 < Notes.Count ? Notes[i + 1].TickOffset : UsedTicks;
+
+    /// <summary>All notes and rests of a tuplet, in order.</summary>
+    public List<Note> TupletOf(Guid group) => Notes.Where(n => n.TupletGroup == group).ToList();
 
     /// <summary>Ticks remaining before measure is full.</summary>
     public int RemainingTicks => TimeSignature.TicksPerMeasure - UsedTicks;
@@ -76,11 +86,11 @@ public sealed class Measure
     /// otherwise two notes can end up on the same tick.</summary>
     public void RecalculateOffsets()
     {
-        int tick = 0;
+        long exact = 0;
         foreach (var n in Notes)
         {
-            n.TickOffset = tick;
-            tick += n.Duration.Ticks;
+            n.TickOffset = Rounded(exact);
+            exact += n.Duration.Exact;
         }
     }
 }

@@ -5,7 +5,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.1.1
 
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -335,6 +335,8 @@ public sealed partial class MainWindow : Window
         Key.OemPlus  or Key.Add      => Run(vm.ZoomInCommand),
         Key.OemMinus or Key.Subtract => Run(vm.ZoomOutCommand),
         Key.D0       or Key.NumPad0  => Run(vm.ZoomResetCommand),
+        >= Key.D2 and <= Key.D7 when !ownsKeys => Run(() => editor.ToggleTupletCommand.Execute($"{key - Key.D0}")),
+        >= Key.NumPad2 and <= Key.NumPad7 when !ownsKeys => Run(() => editor.ToggleTupletCommand.Execute($"{key - Key.NumPad0}")),
         Key.X when !ownsKeys => Run(editor.CutCommand),
         Key.C when !ownsKeys => Run(editor.CopyCommand),
         Key.V when !ownsKeys => Run(editor.PasteCommand),
