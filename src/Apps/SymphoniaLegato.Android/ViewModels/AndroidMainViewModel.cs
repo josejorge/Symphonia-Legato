@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -38,10 +38,12 @@ public sealed partial class AndroidMainViewModel : ViewModelBase
         FileBrowser.ScoreOpened += OnScoreOpened;
     }
 
-    private void OnScoreOpened(object? sender, string scorePath)
+    private async void OnScoreOpened(object? sender, string scorePath)
     {
         AppTitle = $"Symphonia Legato — {Path.GetFileNameWithoutExtension(scorePath)}";
         SelectedTabIndex = 1; // switch to Score Viewer tab
+        await ScoreViewer.LoadAsync(scorePath); // reports its own errors
+        Annotations.ActiveScore = ScoreViewer.Score;
     }
 
     [RelayCommand]

@@ -1,0 +1,20 @@
+<!--
+File: ManualWindow.axaml
+Description: Shows the user manual that ships with the app, offline.
+Author: Jose-Jorge HERNANDEZ
+Company: N/A (personal open-source project, MIT licensed)
+Date: 2026-12-28
+Last edit date: 2026-12-28
+Version: 1.0.0
+-->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SymphoniaLegato.Desktop.Views.ManualWindow"
+        Title="User Manual — Symphonia Legato" Width="760" Height="720"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SurfaceBackground}">
+  <ScrollViewer Padding="24">
+    <SelectableTextBlock x:Name="ManualText" TextWrapping="Wrap" LineHeight="21"
+                         Foreground="{DynamicResource ForegroundColor}"/>
+  </ScrollViewer>
+</Window>

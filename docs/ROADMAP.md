@@ -85,3 +85,41 @@
 - [x] Desktop: AI menu (AI → Detect Chords, Suggest Fingering, Harmonise, Analyse, Practice Plan)
 - [x] Desktop: AI toolbar toggle button (✨)
 - [x] 16 new Phase 5 tests — 104 total passing
+
+## Phase 6 — Everyday editing
+
+- [x] Visible note palette, add-line command, piano-key entry, audible metronome, icon (4.1.0)
+- [x] Change the length of existing notes (4.2.0)
+- [ ] Move notes by dragging
+- [x] Select several notes on a staff; cut, copy and paste (4.2.0)
+- [ ] Copy both staves at once
+- [x] Music font; repeat signs, endings and bar lines, obeyed by playback (5.0.0)
+- [x] Own look: pen tray above the keys, notation drawers, note card, ebony and brass colours (7.0.0)
+- [ ] Tempo words from the Expression drawer
+- [x] Tuplets: entry, drawing, playback and files (5.2.0)
+- [ ] Autosave and crash recovery
+
+## Phase 7 — Rescue old paper scores
+
+The reason this project exists: saving old piano sheets before the paper is lost.
+
+**On hold since 2026-12-28:** installing Audiveris has to be cleared first.
+
+- [ ] Open a scanned or PDF score through a separately installed Audiveris
+- [ ] Photos: straighten, crop and clean up before recognition
+- [ ] Proof-reading view: the original picture beside the recognised music
+- [ ] Keep the original picture with the score
+
+## Phase 8 — Learning mode
+
+Shows which piano keys to press while the sheet plays.
+
+- [x] Keys lit for as long as the note lasts, one colour per hand; next keys paler; finger numbers (5.1.0, desktop)
+- [x] Wait mode, with the app playing the hand that is not practised (5.1.0, desktop)
+- [x] Loop a few measures
+- [ ] Build and run the Android app on a real device (needed before the next item)
+- [ ] The same mode on Android, which has no on-screen piano yet. `Performance` and `PlaybackOrder` are shared already.
+- [ ] Idea: hear an acoustic piano through the microphone (single notes are realistic, chords are hard)
+- [ ] Press the keys on a connected MIDI piano instead of on the screen (low priority)
+
+Features to take from MuseScore and Audiveris, and their order: [FEATURE_PORTING.md](FEATURE_PORTING.md).

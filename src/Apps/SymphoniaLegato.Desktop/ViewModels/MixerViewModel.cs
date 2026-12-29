@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 1.2.0
 
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -23,7 +23,15 @@ public sealed partial class MixerChannelViewModel : ViewModelBase
 
     [ObservableProperty] private string _name = "Staff";
     [ObservableProperty] private int _volume = 100;
-    [ObservableProperty] private int _pan = 64;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PanLabel))]
+    private int _pan = CentrePan;
+
+    private const int CentrePan = 64;
+
+    /// <summary>The balance in words: C, or L/R with the distance from the centre.</summary>
+    public string PanLabel => Pan == CentrePan ? "C"
+        : Pan < CentrePan ? $"L{CentrePan - Pan}" : $"R{Pan - CentrePan}";
     [ObservableProperty] private bool _isMuted;
     [ObservableProperty] private bool _isSolo;
 

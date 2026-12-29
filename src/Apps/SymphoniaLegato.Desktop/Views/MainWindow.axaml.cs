@@ -4,11 +4,12 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
-// Last edit date: 2026-09-16
-// Version: 1.4.1
+// Last edit date: 2026-12-28
+// Version: 2.1.3
 
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using SymphoniaLegato.Core.Models;
@@ -44,21 +45,24 @@ public sealed partial class MainWindow : Window
         _midiConverter = midiConverter;
 
         DataContextChanged += OnDataContextChanged;
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
 
+        vm.PickOpenPath      = PickOpenPathAsync;
+        vm.PickSavePath      = PickSavePathAsync;
+        vm.AskUnsavedChanges = () => new UnsavedChangesWindow().ShowDialog<UnsavedChoice>(this);
         vm.ExitRequested            += (_, _)         => Close();
+        vm.ManualRequested          += (_, _)         => new ManualWindow().Show(this);
         vm.AboutRequested           += (_, aboutVm)  => new AboutWindow(aboutVm).ShowDialog(this);
         vm.ShortcutsRequested       += (_, shortcutsVm) => new ShortcutsWindow(shortcutsVm).ShowDialog(this);
         vm.ScorePropertiesRequested += (_, propsVm)  => new ScorePropertiesWindow(propsVm).ShowDialog(this);
         vm.PluginManagerRequested   += (_, pluginVm) => new PluginManagerWindow(pluginVm).ShowDialog(this);
         vm.MidiSettingsRequested    += (_, midiVm)   => new MidiSettingsWindow(midiVm).ShowDialog(this);
         vm.SyncSettingsRequested    += (_, syncVm)   => new SyncSettingsWindow(syncVm).ShowDialog(this);
-        vm.OpenFileRequested        += async (_, __) => await OnOpenFileAsync(vm);
-        vm.SaveAsRequested          += async (_, __) => await OnSaveAsAsync(vm);
         vm.ExportRequested          += async (_, fmt) => await OnExportAsync(vm, fmt);
         vm.ThemeChangeRequested     += OnThemeChange;
 
@@ -68,7 +72,7 @@ public sealed partial class MainWindow : Window
         OnThemeChange(vm, vm.CurrentTheme);
     }
 
-    private async Task OnOpenFileAsync(MainWindowViewModel vm)
+    private async Task<string?> PickOpenPathAsync()
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -76,21 +80,23 @@ public sealed partial class MainWindow : Window
             AllowMultiple = false,
             FileTypeFilter =
             [
+                new FilePickerFileType("All scores")      { Patterns = ["*.enscore", "*.musicxml", "*.xml", "*.mxl", "*.mid", "*.midi"] },
                 new FilePickerFileType("Symphonia Score") { Patterns = ["*.enscore"] },
-                new FilePickerFileType("MusicXML")        { Patterns = ["*.xml", "*.musicxml", "*.mxl"] },
+                new FilePickerFileType("MusicXML")        { Patterns = ["*.musicxml", "*.xml", "*.mxl"] },
+                new FilePickerFileType("MIDI")            { Patterns = ["*.mid", "*.midi"] },
                 new FilePickerFileType("All files")        { Patterns = ["*.*"] }
             ]
         });
 
-        if (files.Count > 0)
-            await vm.OpenFromPathAsync(files[0].Path.LocalPath);
+        return files.Count > 0 ? files[0].Path.LocalPath : null;
     }
 
-    private async Task OnSaveAsAsync(MainWindowViewModel vm)
+    private async Task<string?> PickSavePathAsync(string suggestedName)
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save Score As",
+            SuggestedFileName = suggestedName,
             DefaultExtension = ".enscore",
             FileTypeChoices =
             [
@@ -98,8 +104,7 @@ public sealed partial class MainWindow : Window
             ]
         });
 
-        if (file is not null)
-            await vm.SaveToPathAsync(file.Path.LocalPath);
+        return file?.Path.LocalPath;
     }
 
     private async Task OnExportAsync(MainWindowViewModel vm, string format)
@@ -208,9 +213,12 @@ public sealed partial class MainWindow : Window
         vm.StatusMessage = "Generating SVG…";
         try
         {
-            string svg = _svgExporter.ExportPage(score);
-            await File.WriteAllTextAsync(file.Path.LocalPath, svg);
-            vm.StatusMessage = "SVG exported";
+            var pages = _svgExporter.ExportAllPages(score);
+            // An SVG holds one page, so longer scores become name_p1.svg, name_p2.svg…
+            string basePath = Path.ChangeExtension(file.Path.LocalPath, null);
+            for (int i = 0; i < pages.Count; i++)
+                await File.WriteAllTextAsync(pages.Count == 1 ? file.Path.LocalPath : $"{basePath}_p{i + 1}.svg", pages[i]);
+            vm.StatusMessage = $"Exported {pages.Count} SVG page(s)";
         }
         catch (Exception ex)
         {
@@ -271,57 +279,141 @@ public sealed partial class MainWindow : Window
             app.SetTheme(theme);
     }
 
-    protected override void OnKeyDown(KeyEventArgs e)
+    private bool _closeConfirmed;
+
+    /// <summary>Offers to save before the window closes, however it is closed.</summary>
+    protected override async void OnClosing(WindowClosingEventArgs e)
     {
-        base.OnKeyDown(e);
-        if (e.Handled) return;
-        // Leave menu accelerators (Ctrl/Alt) and dialogs alone.
-        if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return;
-        if (DataContext is not MainWindowViewModel vm || vm.ScoreEditor is null) return;
-        // Don't steal typing from text inputs (e.g. the AI API-key field).
-        if (FocusManager?.GetFocusedElement() is TextBox) return;
+        base.OnClosing(e);
+        if (_closeConfirmed || e.Cancel || DataContext is not MainWindowViewModel { IsDirty: true } vm) return;
+        e.Cancel = true; // the question is asynchronous: stay open, close again if allowed
+        if (!await vm.ConfirmLeaveScoreAsync()) return;
+        _closeConfirmed = true;
+        Close();
+    }
 
-        var editor = vm.ScoreEditor;
-        bool chordEntry = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        void NoteKey(NoteName name)
+    // ── Keyboard ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Handles every shortcut while the key travels down to the focused control. Handling
+    /// it on the way back up, as before, let a toolbar button that still had focus take
+    /// Space for itself, so Play stopped working after any toolbar click.
+    /// </summary>
+    private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel { ScoreEditor: { } editor } vm) return;
+
+        var focused = FocusManager?.GetFocusedElement() as Control;
+        bool typing = focused is TextBox;
+        // These use letters, arrows or Space themselves.
+        bool ownsKeys = typing || focused is MenuItem or Menu or ComboBox or ComboBoxItem or Slider or ListBox or ListBoxItem;
+
+        bool handled = e.KeyModifiers switch
         {
-            if (chordEntry) editor.AddPitchToSelectedNote(name);
-            else editor.EnterNoteByName(name);
-        }
+            KeyModifiers.Control                      => HandleCtrl(e.Key, vm, editor, typing, ownsKeys),
+            KeyModifiers.Control | KeyModifiers.Shift => HandleCtrlShift(e.Key, vm, typing),
+            KeyModifiers.Alt                          => !ownsKeys && HandleAlt(e.Key, editor),
+            KeyModifiers.None                         => !ownsKeys && HandlePlain(e.Key, vm, editor),
+            KeyModifiers.Shift                        => !ownsKeys && HandleShift(e.Key, editor),
+            _                                         => false
+        };
+        if (handled) e.Handled = true;
+    }
 
-        // Letter note entry — chooses the octave nearest the previous note. Holding
-        // Shift stacks the pitch onto the currently selected note (chord entry)
-        // instead of creating a new note.
-        switch (e.Key)
+    private static bool Run(Action action) { action(); return true; }
+    private static bool Run(System.Windows.Input.ICommand? command) { command?.Execute(null); return true; }
+
+    private static bool HandleCtrl(Key key, MainWindowViewModel vm, ScoreEditorViewModel editor, bool typing, bool ownsKeys) => key switch
+    {
+        Key.N => Run(vm.NewScoreCommand),
+        Key.O => Run(vm.OpenCommand),
+        Key.S => Run(vm.SaveCommand),
+        Key.Enter when !typing => Run(editor.AddLineCommand),
+        // Text boxes have their own undo history.
+        Key.Z when !typing => Run(vm.UndoCommand),
+        Key.Y when !typing => Run(vm.RedoCommand),
+        Key.OemPlus  or Key.Add      => Run(vm.ZoomInCommand),
+        Key.OemMinus or Key.Subtract => Run(vm.ZoomOutCommand),
+        Key.D0       or Key.NumPad0  => Run(vm.ZoomResetCommand),
+        >= Key.D2 and <= Key.D7 when !ownsKeys => Run(() => editor.ToggleTupletCommand.Execute($"{key - Key.D0}")),
+        >= Key.NumPad2 and <= Key.NumPad7 when !ownsKeys => Run(() => editor.ToggleTupletCommand.Execute($"{key - Key.NumPad0}")),
+        Key.X when !ownsKeys => Run(editor.CutCommand),
+        Key.C when !ownsKeys => Run(editor.CopyCommand),
+        Key.V when !ownsKeys => Run(editor.PasteCommand),
+        Key.A when !ownsKeys => Run(editor.SelectAllCommand),
+        Key.Left  when !ownsKeys => Run(() => editor.MoveMeasure(-1)),
+        Key.Right when !ownsKeys => Run(() => editor.MoveMeasure(1)),
+        Key.Up    when !ownsKeys => Run(() => editor.ShiftSelectedOctave(1)),
+        Key.Down  when !ownsKeys => Run(() => editor.ShiftSelectedOctave(-1)),
+        _ => false
+    };
+
+    private static bool HandleCtrlShift(Key key, MainWindowViewModel vm, bool typing) => key switch
+    {
+        Key.S => Run(vm.SaveAsCommand),
+        Key.Z when !typing => Run(vm.RedoCommand),
+        Key.P => Run(vm.ShowScorePropertiesCommand),
+        Key.G => Run(vm.ToggleGitHistoryCommand),
+        Key.M => Run(vm.ToggleMetronomeCommand),
+        Key.A => Run(vm.ToggleAIAssistantCommand),
+        Key.Y => Run(vm.ShowSyncSettingsCommand),
+        Key.OemPlus => Run(vm.ZoomInCommand), // "Ctrl +" needs Shift on many layouts
+        _ => false
+    };
+
+    private static bool HandleAlt(Key key, ScoreEditorViewModel editor) => key switch
+    {
+        Key.Up   => Run(() => editor.MoveStaff(-1)),
+        Key.Down => Run(() => editor.MoveStaff(1)),
+        Key.D1 or Key.NumPad1 => Run(() => editor.SelectVoiceCommand.Execute("1")),
+        Key.D2 or Key.NumPad2 => Run(() => editor.SelectVoiceCommand.Execute("2")),
+        _ => false
+    };
+
+    private static NoteName? LetterOf(Key key) => key switch
+    {
+        Key.A => NoteName.A, Key.B => NoteName.B, Key.C => NoteName.C, Key.D => NoteName.D,
+        Key.E => NoteName.E, Key.F => NoteName.F, Key.G => NoteName.G, _ => null
+    };
+
+    /// <summary>Shift+letter stacks a pitch onto the selected note (chord entry); Shift+arrow
+    /// extends the selection.</summary>
+    private static bool HandleShift(Key key, ScoreEditorViewModel editor) => key switch
+    {
+        Key.Left  => Run(() => editor.ExtendSelection(-1)),
+        Key.Right => Run(() => editor.ExtendSelection(1)),
+        _ => LetterOf(key) is { } name && Run(() => editor.AddPitchToSelectedNote(name))
+    };
+
+    private static bool HandlePlain(Key key, MainWindowViewModel vm, ScoreEditorViewModel editor)
+    {
+        if (LetterOf(key) is { } name) return Run(() => editor.EnterNoteByName(name));
+        if (key is >= Key.D1 and <= Key.D6) return Run(() => editor.SetDurationByIndex(key - Key.D1));
+        if (key is >= Key.NumPad1 and <= Key.NumPad6) return Run(() => editor.SetDurationByIndex(key - Key.NumPad1));
+
+        return key switch
         {
-            case Key.A: NoteKey(NoteName.A); break;
-            case Key.B: NoteKey(NoteName.B); break;
-            case Key.C: NoteKey(NoteName.C); break;
-            case Key.D: NoteKey(NoteName.D); break;
-            case Key.E: NoteKey(NoteName.E); break;
-            case Key.F: NoteKey(NoteName.F); break;
-            case Key.G: NoteKey(NoteName.G); break;
+            Key.N => Run(editor.ToggleInputModeCommand),
+            Key.R => Run(editor.ToggleRestCommand),
+            Key.Q => Run(editor.ShortenNoteCommand),
+            Key.W => Run(editor.LengthenNoteCommand),
+            Key.S => Run(editor.ToggleSlurCommand),
+            Key.T => Run(editor.ToggleTieCommand),
+            Key.OemPeriod or Key.Decimal => Run(editor.ToggleDotCommand),
+            Key.Delete or Key.Back       => Run(editor.DeleteSelectedNoteCommand),
 
-            // Duration selection (whole … 32nd).
-            case Key.D1: case Key.NumPad1: editor.SetDurationByIndex(0); break;
-            case Key.D2: case Key.NumPad2: editor.SetDurationByIndex(1); break;
-            case Key.D3: case Key.NumPad3: editor.SetDurationByIndex(2); break;
-            case Key.D4: case Key.NumPad4: editor.SetDurationByIndex(3); break;
-            case Key.D5: case Key.NumPad5: editor.SetDurationByIndex(4); break;
-            case Key.D6: case Key.NumPad6: editor.SetDurationByIndex(5); break;
+            Key.Left  => Run(() => editor.MoveSelection(-1)),
+            Key.Right => Run(() => editor.MoveSelection(1)),
+            Key.Up    => Run(() => editor.StepSelectedPitch(1)),
+            Key.Down  => Run(() => editor.StepSelectedPitch(-1)),
+            Key.Home  => Run(() => editor.SelectEdge(last: false)),
+            Key.End   => Run(() => editor.SelectEdge(last: true)),
 
-            case Key.R:         editor.ToggleRestCommand.Execute(null); break;
-            case Key.OemPeriod: editor.ToggleDotCommand.Execute(null); break;
-            case Key.Delete:
-            case Key.Back:      editor.DeleteSelectedNoteCommand.Execute(null); break;
-
-            // Transport.
-            case Key.Space:  vm.PlaybackVm?.PlayPauseCommand.Execute(null); break;
-            case Key.Escape: vm.PlaybackVm?.StopCommand.Execute(null); break;
-            case Key.L:      vm.PlaybackVm?.ToggleLoopCommand.Execute(null); break;
-
-            default: return; // not ours — leave unhandled
-        }
-        e.Handled = true;
+            Key.Space  => Run(vm.PlaybackVm?.PlayPauseCommand),
+            Key.Escape => editor.CancelSlur() || editor.CloseNoteCard() || Run(vm.PlaybackVm?.StopCommand),
+            Key.L      => Run(vm.PlaybackVm?.ToggleLoopCommand),
+            Key.F1     => Run(vm.ShowManualCommand),
+            _ => false
+        };
     }
 }

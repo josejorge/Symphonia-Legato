@@ -82,7 +82,7 @@ ScoreEditor(Score score, ILogger<ScoreEditor> logger)
 ### `IPlaybackEngine`
 - `LoadScoreAsync(Score score)`.
 - `PlayAsync()`, `PauseAsync()`, `StopAsync()`, `SeekAsync(TimeSpan)`.
-- `State`, `Position`, `Duration`, `TempoMultiplier`, `IsLooping`.
+- `State`, `Position`, `Duration`, `TempoMultiplier`, `Loop` (a `LoopRange` of measure numbers, or null).
 - `SetStaffVolume/Pan/Muted/Solo(Guid staffId, ...)`.
 - `SetOutputDevice(string? deviceName)` — selects the MIDI output device by name for all
   future playback/preview (added 2026-09-15); pass `null` for the system default. Fixes a

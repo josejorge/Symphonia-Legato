@@ -15,13 +15,20 @@ and move notable completions into `CHANGELOG.md`.
 - [x] **Duration toolbar doesn't reflect keyboard duration changes.** Fixed
       2026-09-15: added `EnumEqualsConverter`, bound each `RadioButton.IsChecked`
       to `SelectedDuration.Value`.
-- [ ] **No tuplets / ties in playback or entry UI** (model supports ties; entry +
-      MIDI handling are incomplete).
-- [ ] **Overlapping/chord NoteOff timing** in `ScoreToMidiConverter` assumes
-      sequential (monophonic) notes; a longer note whose Off would land after the
-      next note's On would emit a negative DeltaTime. Not yet reachable — entry
-      is monophonic per staff today — so left alone rather than half-fixed;
-      revisit together with true polyphonic/multi-voice entry per staff.
+- [x] **Reported 2026-12-28, fixed in 4.1.0:** silent metronome, piano keys not writing notes, no
+      visible note palette, no way to add a line, unreadable side panels, no application icon.
+- [x] Change the length of an existing note (4.2.0).
+- [x] Repeat signs, endings and bar lines in the palette, obeyed by playback (5.0.0).
+- [ ] Button for tempo words (drawn and saved, but no way to add them).
+- [ ] D.C., D.S., segno and coda jumps; repeats played more than twice can be loaded but not entered.
+- [ ] Delete a single dynamic, hairpin or slur other than with Undo.
+- [x] Tuplets in the model, entry and playback (5.2.0).
+- [x] **Overlapping/chord NoteOff timing** — fixed 2026-12-28: events get absolute times and
+      are sorted before being written.
+- [ ] **On hold:** scan import through Audiveris, until installing it has been cleared.
+- [ ] Build and run the Android app, fixed 2026-12-28 without the Android workload.
+- [ ] Mid-score tempo markings should change the playback speed.
+- [ ] `ClaudeAIEngine` names an older model; review it against the current API.
 - [x] **`run_*.txt` / `msbuild.binlog`** stale debug artifacts in repo root —
       deleted 2026-09-15, added to `.gitignore`.
 - [x] **`tests/SymphoniaLegato.PlaybackEngine.Tests` was an empty stub project**
@@ -43,9 +50,12 @@ and move notable completions into `CHANGELOG.md`.
       for now; would need `ScoreCanvas`'s click routing to carry the Shift
       modifier through to the ViewModel.
 - [ ] Drag a note vertically to change pitch; drag horizontally to move in time.
-- [ ] Cut / copy / paste of note ranges and measures.
-- [ ] Selection of multiple notes (marquee / shift-click) + bulk operations.
-- [ ] Tie / slur entry by keyboard; tuplet entry (3, 5, …).
+- [x] Cut / copy / paste of note ranges on one staff (4.2.0).
+- [ ] Select and copy across both staves at once; copy dynamics and hairpins too.
+- [x] Selection of multiple notes by Shift+click or keyboard (4.2.0).
+- [ ] Selection by dragging a box; length, articulation and accidentals on several notes at once.
+- [x] Tuplet entry (5.2.0).
+- [ ] Tuplets inside tuplets; turning several selected notes into one tuplet.
 - [ ] Insert vs. overwrite entry modes; caret-based step entry indicator.
 - [x] Transpose whole score by semitones — fixed 2026-09-15: Score ▸ Transpose
       submenu (up/down a semitone or an octave), `TransposeScoreCommand`.
@@ -57,7 +67,9 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] **SoundFont (.sf2) playback** — the MIDI/Audio Settings dialog has a picker;
       wire an actual SF2 synth (e.g. via a soft-synth) instead of the GS Wavetable.
 - [ ] Per-staff instrument change reflected live in playback.
-- [ ] Loop region UI (set loop start/end on the sheet; engine already supports it).
+- [x] Loop region: choose the measures on the sheet.
+- [ ] Recognise triplets when opening MIDI files; they are fitted to plain note values now.
+- [ ] MIDI piano as input for the learning mode and for writing notes (low priority).
 - [x] Count-in is now sample-accurate — fixed 2026-09-15:
       `ScoreToMidiConverter.Convert(includeCountIn: true)` bakes a one-bar
       click prefix into the MIDI itself (shifting every other track later by
@@ -69,11 +81,12 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] Click-to-scrub the timeline; a visible transport/progress bar.
 
 ## Notation rendering
-- [ ] Real music font (SMuFL/Bravura) instead of Unicode glyphs for clefs/noteheads.
+- [x] Real music font: Leland, a SMuFL font (5.0.0), on the buttons too (7.0.0).
 - [ ] Proper beam slanting and cross-staff beaming.
-- [ ] Multi-voice (independent voices on one staff).
+- [x] Two independent voices on one staff (6.0.0).
+- [ ] MIDI import into two voices.
 - [ ] Grace notes, tremolos, ornaments rendering.
-- [ ] Rehearsal marks, repeat endings (voltas render but aren't fully wired).
+- [ ] Rehearsal marks. (Repeat endings: done in 5.0.0.)
 
 ## Import / export
 - [x] MusicXML round-trip fidelity tests — added 2026-09-15
@@ -82,16 +95,10 @@ and move notable completions into `CHANGELOG.md`.
       silently dropped on import — see `docs/BUGS.md`). Also **found two
       bigger gaps than "add tests" implied**, scoped out of this pass as real
       feature work and documented with permanent characterization tests:
-  - [ ] **Data loss, higher priority**: exporting a grand staff (piano) only
-        keeps the first staff — the whole bass clef vanishes. Neither
-        exporter nor importer read/write MusicXML's per-note `<staff>`
-        marker. See `docs/BUGS.md`.
-  - [ ] **Missing markup, lower priority**: slurs, hairpins, dynamics,
-        lyrics, articulations, and ties aren't exported at all — only
-        pitch/rest, duration, dots, and chord notes are. See `docs/BUGS.md`.
+  - [x] Grand staff export and all markup — fixed 2026-12-28 (`FileFormatTests`).
 - [x] MIDI export menu item is stubbed (`MainWindow.OnExportAsync` "midi" case) —
       wired 2026-09-15 to write a `.mid` via `ScoreToMidiConverter`.
-- [ ] MXL (compressed MusicXML) import.
+- [x] MXL (compressed MusicXML) import — added 2026-12-28; tested with a generated file, not one from another program.
 
 ## UX / app
 - [x] Settings actually persist (theme, MIDI device, sync folder, recent files) —

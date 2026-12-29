@@ -172,7 +172,7 @@ per part via `<staff>` markers inside each `<note>`, which neither side
 reads or writes. Not fixed (2026-09-15) — this is real feature work (proper
 multi-staff MusicXML support), scoped out of a "write round-trip tests"
 pass; documented here plus a permanent characterization test
-(`KnownGap_ExportingAGrandStaff_SilentlyDropsTheSecondStaff` in
+(`KnownGap_ExportingAGrandStaff_SilentlyDropsTheSecondStaff, since replaced by `FileFormatTests` — **fixed 2026-12-28**` in
 `tests/SymphoniaLegato.Integration.Tests/MusicXmlRoundTripTests.cs`) so it
 doesn't get rediscovered from scratch, and so the test itself starts failing
 (on purpose) the moment someone fixes it — a signal to replace it with real
@@ -187,7 +187,7 @@ disappear on export — `MusicXmlExporter` only ever writes pitch/rest,
 duration, dots, and chord notes. Not fixed (2026-09-15) — real feature work,
 scoped out of a "write round-trip tests" pass; documented with a permanent
 characterization test
-(`KnownGap_SlursHairpinsDynamicsLyricsAndTies_AreNotExported`) so it's an
+(`KnownGap_SlursHairpinsDynamicsLyricsAndTies_AreNotExported, since replaced by `FileFormatTests` — **fixed 2026-12-28**`) so it's an
 explicit, tracked gap rather than a silent one. Lower priority than the
 missing-second-staff bug above (this is "notation looks plainer than
 intended," not "half the music vanishes"). File:
@@ -240,3 +240,69 @@ project notes. Fix (2026-09-16): purged `claude_memory/` from every commit via
 (the local folder still exists for this machine's own use, just untracked).
 See `CLAUDE.md`'s "Compliance" section for the standing deviation from the
 global rule. File: `.gitignore`.
+
+[Internal] **Toggle buttons that did nothing** — Symptom: Dot, Rest, entry-mode, Metronome and
+AI buttons had no effect. Root cause: `IsChecked` was bound two-way *and* a toggling command
+ran, so every click flipped the value twice. Fix: use one or the other, never both. File:
+`src/Apps/SymphoniaLegato.Desktop/Views/NoteInputToolbarView.axaml`, `MainWindow.axaml`.
+
+[Internal] **Shortcuts swallowed by focused controls** — Symptom: Space or arrows stopped
+working after clicking a toolbar button. Root cause: keys were handled while bubbling, after
+the focused button had used them. Fix: handle them in the tunnelling phase. File:
+`src/Apps/SymphoniaLegato.Desktop/Views/MainWindow.axaml.cs`.
+
+[Internal] **MIDI import drift** — Symptom: imported notes landed earlier and earlier. Root
+cause: `(int)(1024 / ppq)` truncated 2.13 to 2. Fix: multiply first, round once. File:
+`src/Core/SymphoniaLegato.ImportExport/MidiImporter.cs`.
+
+[Internal] **Closed dialogs kept reacting** — Symptom: opening a dialog twice ran its handlers
+twice. Root cause: windows subscribed to singleton view models and never unsubscribed. Fix:
+detach on `Closed`. File: `src/Apps/SymphoniaLegato.Desktop/Views/*Window.axaml.cs`.
+
+[Internal] **Android startup crash** — Symptom: `EnScoreRepository` cannot be created. Root
+cause: `MusicXmlExporter` was not registered. Fix: register it (not verified on a device).
+File: `src/Apps/SymphoniaLegato.Android/App.axaml.cs`.
+
+[Internal] **Metronome panel was silent** — Symptom: the beat number moved, no sound. Root cause:
+`MetronomeViewModel.OnBeat` only updated the display. Fix: it plays `IPlaybackEngine.PlayClickAsync`
+from the timer thread. File: `ViewModels/MetronomeViewModel.cs`.
+
+[External] **First MIDI note nearly inaudible** — Symptom: the first click or note measured about 5% of
+normal volume. Root cause: Windows' GS Wavetable Synth starts its audio stream on the first note and
+fades it in; opening the device early does not help. Workaround: play one velocity-1 note when the
+device opens. File: `SymphoniaLegato.PlaybackEngine/MidiPlaybackEngine.cs` (`WakeDevice`).
+
+[Internal] **Light theme left controls dark** — Symptom: grey text boxes and lists with white text. Root
+cause: `App.SetTheme` swapped our colours but not Avalonia's `RequestedThemeVariant`. Fix: set both.
+File: `App.axaml.cs`.
+
+[Internal] **Unreadable text on coloured buttons** — Symptom: dark text on blue. Root cause: a blanket
+`TextBlock` foreground style overrode the button's own colour. Fix: colour is set on the window and
+inherited. Do not reintroduce a global `TextBlock` or `RadioButton` colour. File: `Themes/*.axaml`.
+
+[Internal] **Playback ignored repeat signs** — Symptom: music with repeats played straight through.
+Root cause: playback, cursor and metronome each assumed that time and paper position are the same.
+Fix: all of them use `PlaybackOrder`; convert with `ToWritten` / `ToPlayed`, never add up measures
+directly. File: `PlaybackOrder.cs`.
+
+[Internal] **Triplet lengths do not divide evenly** — Symptom (prevented): a triplet eighth is 341.33 ticks,
+so adding rounded lengths loses a tick per beat, and rounding up makes a note overlap the next one, which
+silences a repeated note. Root cause: a quarter is 1024 ticks, not divisible by 3, 5 or 7.
+Fix: add up `Duration.Exact` and round the sum; `Duration.Ticks` rounds down; use `Measure.EndOf` for where a
+note ends. File: `Duration.cs`, `Measure.cs`.
+
+[External] **Blank taskbar icon on Windows** — Symptom: the taskbar shows the generic program icon although the
+window and the `.exe` have the right one. Root cause: Windows caches icons per file path, and can keep a blank one
+for a folder it first saw too early; the same program in another folder shows the right icon at once.
+Workaround: close and reopen the program, start it from another folder, or restart Windows Explorer. File: none.
+
+[Internal] **Opening the File menu crashed the program** — Symptom: `ArgumentException` from `RelayCommand`, program gone.
+Root cause: `MenuItem.Styles` with `Selector="MenuItem"` styles the item that holds the styles too, so "Recent Files"
+got `OpenRecentCommand` with the window's view model as its parameter. The menu test only looked at the items and
+never opened a menu. Fix: select `MenuItem#RecentFilesMenu > MenuItem`; `MenuUiTests` opens every menu.
+File: `Views/MainWindow.axaml`.
+
+[Internal] **Ending tiles showed an empty staff** — Symptom: the "1." and "2." buttons had no bracket. Root cause: the
+size of a picture was taken from its symbols and strokes without the staff, so a bracket high above the staff was drawn
+outside the button; tests that only click the button passed. Fix: `TilePicture.Bounds` includes the staff's height, and
+`EveryPicture_FitsItsTile` checks all pictures. File: `Controls/NotationTile.cs`.

@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -27,11 +27,10 @@ public static class StaffPositionCalculator
     /// </summary>
     public static int Calculate(Pitch pitch, Clef clef)
     {
-        int midi = pitch.MidiNumber;
+        // Use the written letter and octave, never the sounding semitone: B-flat is
+        // drawn on the B line, not on A (its MIDI number alone would say A-sharp).
+        int diatonicNote = (pitch.Octave + 1) * 7 + (int)pitch.Name;
         int refMidi = clef.BottomLineMidi;
-
-        // Convert both to diatonic position (C0 = 0)
-        int diatonicNote = DiatonicStep[midi % 12] + (midi / 12) * 7;
         int diatonicRef  = DiatonicStep[refMidi % 12] + (refMidi / 12) * 7;
 
         // +1 because position 1 = bottom line (ref note), 0 = space below it
@@ -45,7 +44,7 @@ public static class StaffPositionCalculator
         if (staffPosition <= 0)
             return ((Math.Abs(staffPosition) + 1) / 2, false);
         if (staffPosition > 9)
-            return ((staffPosition - 9 + 1) / 2, true);
+            return ((staffPosition - 9) / 2, true); // 10 = the space touching the top line
         return (0, false);
     }
 

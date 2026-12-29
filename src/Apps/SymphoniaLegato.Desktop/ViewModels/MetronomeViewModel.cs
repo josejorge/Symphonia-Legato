@@ -3,12 +3,13 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SymphoniaLegato.Core.Interfaces;
 using SymphoniaLegato.PlaybackEngine;
 
 namespace SymphoniaLegato.Desktop.ViewModels;
@@ -16,24 +17,25 @@ namespace SymphoniaLegato.Desktop.ViewModels;
 public sealed partial class MetronomeViewModel : ViewModelBase, IDisposable
 {
     private readonly MetronomeEngine _engine;
+    private readonly IPlaybackEngine _sound;
 
     [ObservableProperty] private bool   _isRunning;
     [ObservableProperty] private int    _bpm = 120;
     [ObservableProperty] private int    _beatsPerMeasure = 4;
-    [ObservableProperty] private int    _subdivisionIndex = 0; // 0=♩ 1=♪ 2=♬
+    [ObservableProperty] private int    _subdivisionIndex = 0; // index into SubdivisionOptions
     [ObservableProperty] private int    _currentBeat = 1;
     [ObservableProperty] private bool   _isAccent;
-    [ObservableProperty] private string _tapLabel = "TAP";
 
     private DateTime _lastTap = DateTime.MinValue;
     private readonly List<double> _tapIntervals = new(8);
 
     public static IReadOnlyList<string> SubdivisionOptions { get; } =
-        ["♩ Quarter", "♪ Eighth", "♬ Sixteenth"];
+        ["Quarter", "Eighth", "Sixteenth"];
 
-    public MetronomeViewModel(MetronomeEngine engine)
+    public MetronomeViewModel(MetronomeEngine engine, IPlaybackEngine sound)
     {
         _engine = engine;
+        _sound  = sound;
         _engine.Beat += OnBeat;
     }
 
@@ -106,6 +108,10 @@ public sealed partial class MetronomeViewModel : ViewModelBase, IDisposable
 
     private void OnBeat(object? sender, MetronomeBeatEventArgs e)
     {
+        // Click first, straight from the timer thread: waiting for the UI would make it uneven.
+        _ = _sound.PlayClickAsync(e.IsAccent ? ClickKind.Downbeat
+            : e.Subdivision == 1 ? ClickKind.Beat : ClickKind.Subdivision);
+
         // Marshal to UI thread
         Dispatcher.UIThread.Post(() =>
         {

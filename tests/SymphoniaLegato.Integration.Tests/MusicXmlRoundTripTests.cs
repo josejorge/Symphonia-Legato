@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 3.0.0
 
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,7 +27,7 @@ public sealed class MusicXmlRoundTripTests
         return await _importer.ImportFromStreamAsync(stream);
     }
 
-    // ── What round-trips correctly today ────────────────────────────────
+    // Multi-staff and markup coverage lives in FileFormatTests.───────────────────────────────
 
     [Fact]
     public async Task RoundTrip_PreservesTitleAndComposer()
@@ -113,61 +113,73 @@ public sealed class MusicXmlRoundTripTests
         ]);
     }
 
-    // ── Known gaps (characterization tests — see docs/BUGS.md / docs/TODO.md) ──
+    // ── Tuplets ───────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task KnownGap_ExportingAGrandStaff_SilentlyDropsTheSecondStaff()
+    private static string Show(Measure m) => string.Join(" ", m.Notes.Select(n => $"{(n.IsRest ? "R" : n.Pitch!.Value.Name.ToString())}:{n.Duration}"));
+
+    [Theory]
+    [InlineData(2), InlineData(3), InlineData(5), InlineData(6), InlineData(7), InlineData(9)]
+    public async Task RoundTrip_PreservesTuplets(int notes)
     {
-        // MusicXmlExporter.BuildDocument only ever reads part.Staves.FirstOrDefault().
-        // A piano score's bass clef staff — the whole left hand — never reaches the
-        // file. This test documents the current (broken) behavior on purpose: if it
-        // ever starts failing because someone fixed multi-staff export, that's a sign
-        // to delete this test and add real "second staff round-trips" coverage instead
-        // of a "the bug is still there" assertion.
         var score = Score.CreatePianoScore("Test");
-        var treble = score.Parts[0].Staves[0];
-        var bass   = score.Parts[0].Staves[1];
-        treble.GetOrAddMeasure(1, TimeSignature.Common).AddNote(new Note { Duration = Duration.Quarter, Pitch = Pitch.MiddleC });
-        bass.GetOrAddMeasure(1, TimeSignature.Common).AddNote(new Note { Duration = Duration.Quarter, Pitch = new Pitch(NoteName.C, Accidental.Natural, 3) });
+        var measure = score.Parts[0].Staves[0].GetOrAddMeasure(1, TimeSignature.Common);
+        for (int tuplet = 0; tuplet < 2; tuplet++) // back to back, to see that they stay two
+        {
+            var group = Guid.NewGuid();
+            for (int i = 0; i < notes; i++)
+                measure.AddNote(new Note
+                {
+                    Duration = new Duration(NoteValue.Sixteenth, 0, TupletRatio.For(notes)), TupletGroup = group,
+                    Pitch = i == 1 ? null : new Pitch(NoteName.A, Accidental.Natural, 4)
+                });
+        }
+        measure.AddNote(new Note { Duration = Duration.Eighth, Pitch = new Pitch(NoteName.B, Accidental.Natural, 4) });
 
         var result = await RoundTripAsync(score);
 
-        // Only one staff survives per part today — this is data loss, not a stylistic gap.
-        result.Parts[0].Staves.Should().HaveCount(1,
-            "known bug: MusicXmlExporter/Importer don't support more than one staff per part yet");
+        result.ImportWarnings.Should().BeEmpty();
+        var read = result.Parts[0].Staves[0].Measures[0];
+        Show(read).Should().Be(Show(measure));
+        read.Notes.Select(n => n.TickOffset).Should().Equal(measure.Notes.Select(n => n.TickOffset));
+        read.Notes.GroupBy(n => n.TupletGroup).Select(g => g.Count()).Should().Equal(notes, notes, 1);
+    }
+
+    private async Task<Score> ReadNotesAsync(int divisions, string notes)
+    {
+        string xml = $"""
+            <score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+            <part id="P1"><measure number="1"><attributes><divisions>{divisions}</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+            {notes}</measure></part></score-partwise>
+            """;
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xml));
+        return await _importer.ImportFromStreamAsync(stream);
+    }
+
+    private static string XmlNote(string step, int duration, string type, string rest = "") =>
+        $"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>{duration}</duration><voice>1</voice><type>{type}</type>{rest}</note>";
+    private const string InThree = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+
+    [Fact]
+    public async Task ForeignTriplets_WithoutStartAndStopMarks_AreRecognised()
+    {
+        var score = await ReadNotesAsync(6,
+            XmlNote("C", 2, "eighth", InThree) + XmlNote("D", 2, "eighth", InThree) + XmlNote("E", 2, "eighth", InThree)
+            + XmlNote("F", 4, "quarter", InThree) + XmlNote("G", 2, "eighth", InThree) + XmlNote("A", 12, "half"));
+        var measure = score.Parts[0].Staves[0].Measures[0];
+        Show(measure).Should().Be("C:Eighth[3:2] D:Eighth[3:2] E:Eighth[3:2] F:Quarter[3:2] G:Eighth[3:2] A:Half");
+        measure.Notes.GroupBy(n => n.TupletGroup).Select(g => g.Count()).Should().Equal(3, 2, 1);
+        measure.UsedTicks.Should().Be(4096);
+        score.ImportWarnings.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task KnownGap_SlursHairpinsDynamicsLyricsAndTies_AreNotExported()
+    public async Task IncompleteTriplet_IsRounded_WithAWarning()
     {
-        var score = Score.CreatePianoScore("Test");
-        var staff = score.Parts[0].Staves[0];
-        var measure = staff.GetOrAddMeasure(1, TimeSignature.Common);
-        var note = new Note
-        {
-            Duration     = Duration.Quarter,
-            Pitch        = Pitch.MiddleC,
-            Articulation = Articulation.Staccato,
-            IsTiedTo     = true
-        };
-        note.Lyrics.Add(new Lyric { Text = "la", Syllable = LyricSyllable.Single });
-        measure.AddNote(note);
-        measure.Dynamics.Add(new Dynamic { Level = DynamicLevel.Ff, TickOffset = 0 });
-        measure.Hairpins.Add(new Hairpin { Type = HairpinType.Crescendo, StartTick = 0, EndTick = 512 });
-        measure.Slurs.Add(new Slur { StartNoteId = note.Id, EndNoteId = note.Id });
-
-        var result = await RoundTripAsync(score);
-        var resultMeasure = result.Parts[0].Staves[0].Measures[0];
-        var resultNote = resultMeasure.Notes.Single();
-
-        // None of this notation markup is written by MusicXmlExporter today — only
-        // pitch/rest, duration, dots, and chord notes are. Documented here so a future
-        // exporter change either fixes these together or this test is updated alongside it.
-        resultMeasure.Dynamics.Should().BeEmpty("dynamics aren't exported yet");
-        resultMeasure.Hairpins.Should().BeEmpty("hairpins aren't exported yet");
-        resultMeasure.Slurs.Should().BeEmpty("slurs aren't exported yet");
-        resultNote.Lyrics.Should().BeEmpty("lyrics aren't exported yet");
-        resultNote.Articulation.Should().Be(Articulation.None, "articulations aren't exported yet");
-        resultNote.IsTiedTo.Should().BeFalse("ties aren't exported yet");
+        var score = await ReadNotesAsync(6, XmlNote("C", 2, "eighth", InThree) + XmlNote("D", 2, "eighth", InThree)
+            + "<forward><duration>2</duration></forward>" + XmlNote("E", 6, "quarter"));
+        var measure = score.Parts[0].Staves[0].Measures[0];
+        measure.Notes.Should().OnlyContain(n => n.TupletGroup == null);
+        measure.Notes.Single(n => n.Pitch?.Name == NoteName.E).TickOffset.Should().Be(1024, "what follows keeps its beat");
+        score.ImportWarnings.Should().ContainSingle(w => w.Contains("tuplet"));
     }
 }

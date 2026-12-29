@@ -3,12 +3,12 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.3.0
 
 using System.Collections.ObjectModel;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using SymphoniaLegato.Core.Interfaces;
 using SymphoniaLegato.Core.Models;
 
@@ -20,6 +20,16 @@ public sealed class PianoKey
     public bool IsBlack { get; init; }
     public bool IsPressed { get; set; }
     public bool IsHighlighted { get; set; }
+
+    // Learning mode. "Unassigned" means the key is not lit.
+    /// <summary>The hand that should be pressing this key now.</summary>
+    public Hand Lit { get; set; }
+    /// <summary>The hand that presses this key next.</summary>
+    public Hand Next { get; set; }
+    /// <summary>Finger for a lit key, or 0.</summary>
+    public int Finger { get; set; }
+    /// <summary>Pressed, but not what the music asks for.</summary>
+    public bool IsWrong { get; set; }
 }
 
 public sealed partial class PianoKeyboardViewModel : ViewModelBase
@@ -35,6 +45,7 @@ public sealed partial class PianoKeyboardViewModel : ViewModelBase
     {
         _engine = engine;
         _engine.NotePlayed += OnNotePlayed;
+        _engine.PositionChanged += (_, e) => Dispatcher.UIThread.Post(() => Follow(e.Position));
         BuildKeys();
     }
 
@@ -67,28 +78,40 @@ public sealed partial class PianoKeyboardViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private async Task PressKeyAsync(PianoKey key)
-    {
-        key.IsPressed = true;
-        await _engine.PreviewNoteAsync(key.Pitch);
-        key.IsPressed = false;
-    }
+    /// <summary>Writes a played key into the score (second argument: add to the chord) and
+    /// returns whether it did. Set by <c>MainWindowViewModel</c>. Writing a note also
+    /// sounds it, so the key itself only sounds when nothing was written.</summary>
+    public Func<Pitch, bool, bool>? WriteNote { get; set; }
 
-    private void OnNotePlayed(object? sender, NotePlayedEventArgs e)
+    public async Task PlayKeyAsync(PianoKey key, bool asChord = false)
     {
-        var key = Keys.FirstOrDefault(k => k.Pitch.MidiNumber == e.Pitch.MidiNumber);
-        if (key is not null)
+        // While learning, keys are for playing, not for editing the sheet.
+        if (IsLearning)
         {
-            key.IsHighlighted = true;
-            // Reset after short delay (fire-and-forget)
-            _ = ResetHighlightAsync(key);
+            if (WaitForMe) Press(key);
+            else await _engine.PreviewNoteAsync(key.Pitch);
+            return;
         }
+        if (WriteNote?.Invoke(key.Pitch, asChord) != true)
+            await _engine.PreviewNoteAsync(key.Pitch);
     }
 
-    private static async Task ResetHighlightAsync(PianoKey key)
-    {
-        await Task.Delay(200);
-        key.IsHighlighted = false;
-    }
+    /// <summary>How long a key stays lit after its note starts.</summary>
+    private const int HighlightMs = 200;
+
+    /// <summary>Raised on the UI thread when a key's lit state changes and needs repainting.</summary>
+    public event EventHandler? KeyStateChanged;
+
+    // The engine raises this on its own thread; keys are only touched on the UI thread.
+    private void OnNotePlayed(object? sender, NotePlayedEventArgs e) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            var key = Keys.FirstOrDefault(k => k.Pitch.MidiNumber == e.Pitch.MidiNumber);
+            if (key is null || IsLearning) return; // learning mode has its own lights
+            key.IsHighlighted = true;
+            KeyStateChanged?.Invoke(this, EventArgs.Empty);
+            await Task.Delay(HighlightMs);
+            key.IsHighlighted = false;
+            KeyStateChanged?.Invoke(this, EventArgs.Empty);
+        });
 }

@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.0.1
 
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -51,6 +51,8 @@ public sealed class App : Avalonia.Application
 
         sc.AddSingleton<ILayoutEngine, LayoutEngineImpl>();
         sc.AddSingleton<MusicXmlImporter>();
+        sc.AddSingleton<MusicXmlExporter>(); // EnScoreRepository needs both
+        sc.AddSingleton<MidiImporter>();
         sc.AddSingleton<EnScoreRepository>();
         sc.AddSingleton<IScoreRepository>(sp => sp.GetRequiredService<EnScoreRepository>());
         sc.AddSingleton<MetronomeEngine>();

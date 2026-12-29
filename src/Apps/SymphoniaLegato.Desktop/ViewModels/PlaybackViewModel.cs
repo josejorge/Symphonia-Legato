@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.1.0
+// Last edit date: 2026-12-28
+// Version: 1.4.0
 
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -68,7 +68,8 @@ public sealed partial class PlaybackViewModel : ViewModelBase
                 if (StartTick > 0)
                 {
                     double bpm = Math.Max(1, score.InitialTempo);
-                    double seconds = StartTick / 1024.0 * 60.0 / bpm;
+                    // Repeats before that note make it sound later than it is written.
+                    double seconds = PlaybackOrder.Of(score).ToPlayed(StartTick) / 1024.0 * 60.0 / bpm;
                     await _engine.SeekAsync(TimeSpan.FromSeconds(seconds));
                 }
             }
@@ -103,12 +104,11 @@ public sealed partial class PlaybackViewModel : ViewModelBase
     partial void OnTempoMultiplierChanged(double value) =>
         _engine.TempoMultiplier = value;
 
-    partial void OnIsLoopingChanged(bool value) =>
-        _engine.IsLooping = value;
+    [RelayCommand]
+    private void ToggleMetronome() => MetronomeEnabled = !MetronomeEnabled;
 
     /// <summary>Toggles looping — lets the "L" keyboard shortcut and the Playback menu
-    /// drive the same <see cref="IsLooping"/> the toolbar's Loop button already does.
-    /// Previously the menu showed "Ctrl+L" with nothing behind it at all (see docs/BUGS.md).</summary>
+    /// drive the same <see cref="IsLooping"/> the toolbar's Loop button already does.</summary>
     [RelayCommand]
     private void ToggleLoop() => IsLooping = !IsLooping;
 

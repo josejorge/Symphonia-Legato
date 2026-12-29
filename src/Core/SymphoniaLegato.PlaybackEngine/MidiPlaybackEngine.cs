@@ -3,9 +3,10 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.2.0
+// Last edit date: 2026-12-28
+// Version: 4.0.0
 
+using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Interaction;
 using Melanchall.DryWetMidi.Multimedia;
@@ -23,7 +24,6 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
 {
     private readonly ILogger<MidiPlaybackEngine> _logger;
     private readonly ScoreToMidiConverter _converter;
-    private readonly Dictionary<Guid, MixerChannel> _channels = new();
 
     private Playback? _playback;
     private OutputDevice? _outputDevice;
@@ -33,16 +33,61 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     private System.Timers.Timer? _positionTimer;
 
     public PlaybackState State { get; private set; } = PlaybackState.Stopped;
-    public TimeSpan Position => _playback?.GetCurrentTime(TimeSpanType.Metric) as MetricTimeSpan ?? TimeSpan.Zero;
+    /// <summary>Length of the count-in at the start of the loaded file. Callers only ever
+    /// see score time: zero is the first note, and the count-in is reported as zero.</summary>
+    private TimeSpan _countIn = TimeSpan.Zero;
+
+    public TimeSpan Position
+    {
+        get
+        {
+            if (_playback?.GetCurrentTime(TimeSpanType.Metric) is not MetricTimeSpan metric) return TimeSpan.Zero;
+            var time = (TimeSpan)metric - _countIn;
+            // At the very end of a round the next one is about to begin.
+            if (time < TimeSpan.Zero || (_loop is not null && time >= _length)) time = TimeSpan.Zero;
+            return _offset + time;
+        }
+    }
     public TimeSpan Duration { get; private set; }
-    public double TempoMultiplier { get; set; } = 1.0;
-    public bool IsLooping { get; set; }
-    public TimeSpan LoopStart { get; set; }
-    public TimeSpan LoopEnd { get; set; }
+
+    private double _tempoMultiplier = 1.0;
+    /// <summary>Playback speed; takes effect immediately.</summary>
+    public double TempoMultiplier
+    {
+        get => _tempoMultiplier;
+        set { _tempoMultiplier = value; if (_playback is not null) _playback.Speed = value; }
+    }
+
+    /// <summary>Where the loaded file begins in the piece, and how long it is without its
+    /// count-in. While looping, the file holds nothing but the looped measures.</summary>
+    private TimeSpan _offset, _length;
+
+    private LoopRange? _loop;
+    public LoopRange? Loop
+    {
+        get => _loop;
+        set
+        {
+            if (value == _loop) return;
+            var (position, state) = (Position, State);
+            _loop = value;
+            if (_score is null) return;
+            BuildFile();
+            if (_playback is null) return;
+            DisposePlayback();
+            _pendingSeek = position;
+            State = PlaybackState.Stopped;
+            if (state == PlaybackState.Playing) _ = PlayAsync();
+            else StopPositionTimer(); // paused: Play builds it again from this position
+        }
+    }
     public bool MetronomeEnabled { get; set; }
     public bool CountInEnabled { get; set; }
 
-    private TimeSpan _pendingSeek = TimeSpan.Zero;  // start position applied when (re)building playback
+    /// <summary>The measures as they will be played, repeats included.</summary>
+    private PlaybackOrder? _order;
+
+    private TimeSpan _pendingSeek = TimeSpan.Zero;  // place in the piece; start position applied when (re)building playback
 
     public event EventHandler<PlaybackPositionChangedEventArgs>? PositionChanged;
     public event EventHandler<NotePlayedEventArgs>? NotePlayed;
@@ -58,12 +103,24 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     {
         await StopAsync();
         _score = score;
+        BuildFile();
+        _logger.LogInformation("Score loaded for playback. Duration: {Duration}", Duration);
+    }
+
+    private void BuildFile()
+    {
+        var score = _score!;
+        _order = PlaybackOrder.Of(score);
+        var section = _loop is { } range ? _order.Section(range) : null;
         // Bake the metronome track — and, when enabled, a one-bar count-in prefix —
         // into the MIDI itself, so both are sample-accurate rather than fired from a
         // (jittery) UI timer / Task.Delay loop. See docs/BUGS.md.
-        _midiFile = _converter.Convert(score, MetronomeEnabled, CountInEnabled);
-        Duration = _midiFile.GetDuration<MetricTimeSpan>();
-        _logger.LogInformation("Score loaded for playback. Duration: {Duration}", Duration);
+        _midiFile = _converter.Convert(score, MetronomeEnabled, CountInEnabled, section);
+        _countIn = CountInEnabled ? ScoreToMidiConverter.ComputeCountInDuration(score,
+            section is { } s ? _order.StepAt(s.Start)?.Meter : null) : TimeSpan.Zero;
+        _length = (TimeSpan)_midiFile.GetDuration<MetricTimeSpan>() - _countIn;
+        _offset = TimeSpan.FromMinutes((section?.Start ?? 0) / TicksPerQuarter / Math.Max(1, score.InitialTempo));
+        Duration = _length;
     }
 
     public Task PlayAsync(CancellationToken ct = default)
@@ -82,31 +139,17 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
 
         DisposePlayback();
 
-        if (_outputDevice is not null)
-        {
-            _playback = _midiFile.GetPlayback(_outputDevice);
-        }
-        else
-        {
-            // Null playback for headless/testing
-            State = PlaybackState.Playing;
-            return Task.CompletedTask;
-        }
+        // With no MIDI device the piece still runs, silently, so the cursor moves and
+        // playback ends normally instead of being stuck in the Playing state.
+        _playback = _outputDevice is not null ? _midiFile.GetPlayback(_outputDevice) : _midiFile.GetPlayback();
 
         _playback.Speed = TempoMultiplier;
-        _playback.Loop = IsLooping;
+        _playback.Loop = _loop is not null;
         _playback.Finished += OnPlaybackFinished;
         _playback.EventPlayed += OnEventPlayed;
 
-        // The whole file was shifted later by one bar when the count-in was baked in
-        // (see ScoreToMidiConverter.Convert) — a "play from here" seek target needs the
-        // same offset, or it would land one bar early.
-        var seekTarget = _pendingSeek;
-        if (CountInEnabled && _score is not null)
-            seekTarget += ScoreToMidiConverter.ComputeCountInDuration(_score);
-
-        if (seekTarget > TimeSpan.Zero)
-            _playback.MoveToTime((MetricTimeSpan)seekTarget);
+        // From the top, the count-in plays first; "play from here" gets it only at the top.
+        if (InFile(_pendingSeek) is { } start) _playback.MoveToTime((MetricTimeSpan)start);
 
         _playback.Start();
         State = PlaybackState.Playing;
@@ -138,32 +181,50 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         // Remember the position so it is applied when playback is (re)built,
         // and apply it live if playback already exists.
         _pendingSeek = position;
-        _playback?.MoveToTime((MetricTimeSpan)position);
+        _playback?.MoveToTime((MetricTimeSpan)(InFile(position) ?? _countIn));
         return Task.CompletedTask;
     }
 
-    public void SetStaffVolume(Guid staffId, int volume)
+    /// <summary>Time in the loaded file of a place in the piece; null for its start, which is
+    /// also where a place outside the looped measures leads.</summary>
+    private TimeSpan? InFile(TimeSpan position)
     {
-        GetOrCreateChannel(staffId).Volume = volume;
-        ApplyChannelToMidi(staffId);
+        var time = position - _offset;
+        return time > TimeSpan.Zero && time < _length ? time + _countIn : null;
     }
 
-    public void SetStaffPan(Guid staffId, int pan)
+    // ── Mixer ────────────────────────────────────────────────────────
+
+    public void SetStaffVolume(Guid staffId, int volume) => UpdateMixer(staffId, s => s.Volume = volume);
+    public void SetStaffPan(Guid staffId, int pan)       => UpdateMixer(staffId, s => s.Pan = pan);
+    public void SetStaffMuted(Guid staffId, bool muted)  => UpdateMixer(staffId, s => s.IsMuted = muted);
+    public void SetStaffSolo(Guid staffId, bool solo)    => UpdateMixer(staffId, s => s.IsSolo = solo);
+
+    /// <summary>Changes a staff and, during playback, sends the new levels straight away.
+    /// Every staff is refreshed because one solo changes what all the others should do.
+    /// (A staff that was already muted when Play was pressed has silent notes in the file,
+    /// so un-muting it is heard from the next Play.)</summary>
+    private void UpdateMixer(Guid staffId, Action<Staff> change)
     {
-        GetOrCreateChannel(staffId).Pan = pan;
-        ApplyChannelToMidi(staffId);
+        var staves = _score?.Parts.SelectMany(p => p.Staves).ToList();
+        if (staves?.FirstOrDefault(s => s.Id == staffId) is not { } staff) return;
+        change(staff);
+        if (_outputDevice is null || _playback is null) return;
+
+        bool anySolo = staves.Any(s => s.IsSolo);
+        for (int i = 0; i < staves.Count; i++)
+        {
+            bool silent = staves[i].IsMuted || (anySolo && !staves[i].IsSolo);
+            SendControl(ScoreToMidiConverter.ChannelFor(i), VolumeControl, silent ? 0 : staves[i].Volume);
+            SendControl(ScoreToMidiConverter.ChannelFor(i), PanControl, staves[i].Pan);
+        }
     }
 
-    public void SetStaffMuted(Guid staffId, bool muted)
-    {
-        GetOrCreateChannel(staffId).IsMuted = muted;
-        ApplyChannelToMidi(staffId);
-    }
+    private const int VolumeControl = 7, PanControl = 10;
 
-    public void SetStaffSolo(Guid staffId, bool solo)
-    {
-        GetOrCreateChannel(staffId).IsSolo = solo;
-    }
+    private void SendControl(int channel, int control, int value) => _outputDevice!.SendEvent(
+        new ControlChangeEvent((SevenBitNumber)(byte)control, (SevenBitNumber)(byte)Math.Clamp(value, 0, 127))
+            { Channel = (FourBitNumber)(byte)channel });
 
     public async Task PreviewNoteAsync(Pitch pitch, int velocity = 80, int durationMs = 300)
     {
@@ -171,17 +232,50 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         if (_outputDevice is null) return;
         try
         {
-            var noteNumber = (Melanchall.DryWetMidi.Common.SevenBitNumber)(byte)pitch.MidiNumber;
-            var vel = (Melanchall.DryWetMidi.Common.SevenBitNumber)(byte)velocity;
+            var noteNumber = (SevenBitNumber)(byte)pitch.MidiNumber;
+            var vel = (SevenBitNumber)(byte)velocity;
             _outputDevice.SendEvent(new NoteOnEvent(noteNumber, vel));
             await Task.Delay(durationMs);
-            _outputDevice.SendEvent(new NoteOffEvent(noteNumber, (Melanchall.DryWetMidi.Common.SevenBitNumber)(byte)0));
+            _outputDevice.SendEvent(new NoteOffEvent(noteNumber, (SevenBitNumber)(byte)0));
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Preview note failed");
         }
     }
+
+    public Task PrepareAsync() => Task.Run(EnsureOutputDevice);
+
+    private const int PercussionChannel = 9;
+    /// <summary>Clicks between the beats are softer than the beats themselves.</summary>
+    private const int SubdivisionVelocity = 45;
+    private const int ClickMs = 40;
+
+    public async Task PlayClickAsync(ClickKind kind)
+    {
+        EnsureOutputDevice();
+        if (_outputDevice is not { } device) return;
+        var (sound, velocity) = kind switch
+        {
+            ClickKind.Downbeat => (ScoreToMidiConverter.HighWoodBlock, ScoreToMidiConverter.AccentVelocity),
+            ClickKind.Beat     => (ScoreToMidiConverter.LowWoodBlock, ScoreToMidiConverter.ClickVelocity),
+            _                  => (ScoreToMidiConverter.LowWoodBlock, SubdivisionVelocity)
+        };
+        try
+        {
+            var (note, channel) = ((SevenBitNumber)(byte)sound, (FourBitNumber)(byte)PercussionChannel);
+            device.SendEvent(new NoteOnEvent(note, (SevenBitNumber)(byte)velocity) { Channel = channel });
+            await Task.Delay(ClickMs);
+            device.SendEvent(new NoteOffEvent(note, (SevenBitNumber)(byte)0) { Channel = channel });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Metronome click failed");
+        }
+    }
+
+    // The metronome clicks from a timer thread while the UI thread may be playing a note.
+    private readonly object _deviceLock = new();
 
     /// <summary>
     /// Lazily opens <see cref="_preferredDeviceName"/> if set, otherwise the system's
@@ -192,6 +286,31 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     private void EnsureOutputDevice()
     {
         if (_outputDevice is not null) return;
+        lock (_deviceLock) OpenOutputDevice();
+    }
+
+    private void OpenOutputDevice()
+    {
+        if (_outputDevice is not null) return; // another thread opened it while we waited
+        OpenPreferredOrDefaultDevice();
+        try { WakeDevice(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Could not wake the MIDI output device"); }
+    }
+
+    /// <summary>
+    /// Plays one inaudible note. Windows' synthesizer only starts its audio stream on the
+    /// first note and fades it in, so that note is nearly silent (measured: about 5% of
+    /// normal volume). Merely opening the device beforehand does not help.
+    /// </summary>
+    private void WakeDevice()
+    {
+        const byte middleC = 60, inaudible = 1;
+        _outputDevice?.SendEvent(new NoteOnEvent((SevenBitNumber)middleC, (SevenBitNumber)inaudible));
+        _outputDevice?.SendEvent(new NoteOffEvent((SevenBitNumber)middleC, (SevenBitNumber)(byte)0));
+    }
+
+    private void OpenPreferredOrDefaultDevice()
+    {
         try
         {
             _outputDevice = _preferredDeviceName is not null
@@ -212,11 +331,14 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
 
     public void SetOutputDevice(string? deviceName)
     {
-        _preferredDeviceName = deviceName;
-        // Close the currently-open device so the next EnsureOutputDevice() call reopens
-        // with the new preference — cheap, and simpler than migrating live playback state.
-        _outputDevice?.Dispose();
-        _outputDevice = null;
+        lock (_deviceLock) // PrepareAsync may be opening it on another thread
+        {
+            _preferredDeviceName = deviceName;
+            // Close the currently-open device so the next EnsureOutputDevice() call reopens
+            // with the new preference — cheap, and simpler than migrating live playback state.
+            _outputDevice?.Dispose();
+            _outputDevice = null;
+        }
     }
 
     // ── Position reporting ───────────────────────────────────────────
@@ -244,26 +366,14 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     /// <summary>Maps an elapsed playback time to (measure number, beat) using the score's tempo.</summary>
     private (int measure, int beat) ComputeMeasureBeat(TimeSpan pos)
     {
-        var staff = _score?.Parts.SelectMany(p => p.Staves).FirstOrDefault();
-        if (_score is null || staff is null) return (1, 1);
-
-        double bpm = Math.Max(1, _score.InitialTempo);
-        double totalTicks = pos.TotalSeconds * bpm / 60.0 * 1024.0;
-
-        double acc = 0;
-        foreach (var m in staff.Measures.OrderBy(m => m.Number))
-        {
-            int cap = Math.Max(1, m.TimeSignature.TicksPerMeasure);
-            if (totalTicks < acc + cap)
-            {
-                int ticksPerBeat = Math.Max(1, cap / Math.Max(1, m.TimeSignature.Numerator));
-                int beat = (int)((totalTicks - acc) / ticksPerBeat) + 1;
-                return (m.Number, beat);
-            }
-            acc += cap;
-        }
-        return (staff.Measures.Count, 1);
+        if (_score is null || _order is not { Steps.Count: > 0 } order) return (1, 1);
+        double tick = pos.TotalSeconds * Math.Max(1, _score.InitialTempo) / 60.0 * TicksPerQuarter;
+        if (order.StepAt(tick) is not { } step) return (order.Steps[^1].MeasureNumber, 1);
+        int ticksPerBeat = Math.Max(1, step.Length / Math.Max(1, step.Meter.Numerator));
+        return (step.MeasureNumber, (int)((tick - step.PlayedStart) / ticksPerBeat) + 1);
     }
+
+    private const double TicksPerQuarter = 1024.0;
 
     private void OnPlaybackFinished(object? sender, EventArgs e)
     {
@@ -281,25 +391,6 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         }
     }
 
-    private MixerChannel GetOrCreateChannel(Guid staffId)
-    {
-        if (!_channels.TryGetValue(staffId, out var ch))
-        {
-            ch = new MixerChannel();
-            _channels[staffId] = ch;
-        }
-        return ch;
-    }
-
-    private void ApplyChannelToMidi(Guid staffId)
-    {
-        // Volume/pan CC changes are sent live during playback
-        if (_outputDevice is null || !_channels.TryGetValue(staffId, out var ch)) return;
-        // The staff→MIDI channel mapping is built inside ScoreToMidiConverter during conversion.
-        // To send live CC 7 (volume) / CC 10 (pan) here, expose that map and call
-        // _outputDevice.SendEvent(new ControlChangeEvent(ControlNumber.Volume, value) { Channel = n }).
-    }
-
     private void DisposePlayback()
     {
         if (_playback is null) return;
@@ -315,13 +406,5 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         await StopAsync();
         _positionTimer?.Dispose();
         _outputDevice?.Dispose();
-    }
-
-    private sealed class MixerChannel
-    {
-        public int Volume { get; set; } = 100;
-        public int Pan { get; set; } = 64;
-        public bool IsMuted { get; set; }
-        public bool IsSolo { get; set; }
     }
 }

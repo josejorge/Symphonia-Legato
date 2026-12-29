@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -19,9 +19,19 @@ public sealed partial class MidiSettingsWindow : Window
     public MidiSettingsWindow(MidiSettingsViewModel vm) : this()
     {
         DataContext = vm;
-        vm.CloseRequested += (_, _) => Close();
+        vm.CloseRequested += OnCloseRequested;
         vm.SoundFontBrowseRequested += OnSoundFontBrowse;
+
+        // The view model outlives this window: stay subscribed and every later opening
+        // would also trigger all the earlier, closed windows.
+        Closed += (_, _) =>
+        {
+            vm.CloseRequested -= OnCloseRequested;
+            vm.SoundFontBrowseRequested -= OnSoundFontBrowse;
+        };
     }
+
+    private void OnCloseRequested(object? sender, EventArgs e) => Close();
 
     private async void OnSoundFontBrowse(object? sender, EventArgs e)
     {

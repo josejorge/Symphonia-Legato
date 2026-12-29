@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -16,49 +16,39 @@ namespace SymphoniaLegato.NotationEngine;
 /// </summary>
 public static class AccidentalProcessor
 {
+    /// <summary>
+    /// An accidental is shown whenever a pitch differs from what a reader would expect:
+    /// the last accidental at the same letter and octave in this measure, or failing
+    /// that the key signature. Chord pitches follow exactly the same rule.
+    /// </summary>
     public static void Process(Measure measure, KeySignature keySig)
     {
-        // Notes already altered by the key signature
-        var keyAltered = new HashSet<string>(
-            keySig.AlteredNotes.Select(n => n.ToUpper()));
+        var altered = keySig.AlteredNotes.ToHashSet();
+        var keyAccidental = keySig.Fifths > 0 ? Accidental.Sharp : Accidental.Flat;
 
-        // Track accidentals introduced within this measure (cleared at barline)
-        // Key: note name, Value: accidental introduced
-        var measureAccidentals = new Dictionary<NoteName, Accidental>();
+        // What has been written so far in this measure (cleared at the bar line).
+        var written = new Dictionary<(NoteName, int), Accidental>();
 
-        foreach (var note in measure.Notes.Where(n => !n.IsRest && n.Pitch.HasValue)
-                                         .OrderBy(n => n.TickOffset))
+        bool NeedsAccidental(Pitch pitch)
         {
-            var pitch = note.Pitch!.Value;
-            bool inKey = keyAltered.Contains(pitch.Name.ToString().ToUpper());
-            bool hasKeyAcc = inKey && (
-                (keySig.Fifths > 0 && pitch.Accidental == Accidental.Sharp) ||
-                (keySig.Fifths < 0 && pitch.Accidental == Accidental.Flat));
+            var slot = (pitch.Name, pitch.Octave);
+            var expected = written.TryGetValue(slot, out var seen) ? seen
+                : altered.Contains(pitch.Name.ToString()) ? keyAccidental
+                : Accidental.Natural;
+            written[slot] = pitch.Accidental;
+            return pitch.Accidental != expected;
+        }
 
-            bool needsAccidental;
-            if (measureAccidentals.TryGetValue(pitch.Name, out var prev))
-            {
-                // Show accidental if it differs from what was last seen in this measure
-                needsAccidental = prev != pitch.Accidental;
-            }
-            else
-            {
-                // First occurrence: show if not already covered by key sig
-                needsAccidental = !hasKeyAcc && pitch.Accidental != Accidental.Natural
-                               || (hasKeyAcc && pitch.Accidental == Accidental.Natural); // courtesy natural
-            }
+        foreach (var note in measure.Notes.OrderBy(n => n.TickOffset))
+        {
+            note.ShowAccidental = false;
+            note.ChordShowAccidentals.Clear();
+            if (note.Pitch is not { } pitch) continue;
 
-            note.ShowAccidental = needsAccidental;
-            if (needsAccidental || pitch.Accidental != Accidental.Natural)
-                measureAccidentals[pitch.Name] = pitch.Accidental;
-
-            // Process chord notes
+            // A note held over from the previous one by a tie is not re-spelled.
+            note.ShowAccidental = NeedsAccidental(pitch) && !note.IsTiedFrom;
             foreach (var chordPitch in note.ChordNotes)
-            {
-                bool cInKey = keyAltered.Contains(chordPitch.Name.ToString().ToUpper());
-                // Simplified: always show accidentals on chord notes that differ from natural
-                // A production impl would carry per-octave state
-            }
+                note.ChordShowAccidentals.Add(NeedsAccidental(chordPitch) && !note.IsTiedFrom);
         }
     }
 }

@@ -4,8 +4,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
-// Last edit date: 2026-09-16
-// Version: 1.2.1
+// Last edit date: 2026-12-28
+// Version: 1.3.0
 
 using FluentAssertions;
 using Melanchall.DryWetMidi.Common;
@@ -242,5 +242,17 @@ public sealed class ScoreToMidiConverterTests
             .Where(e => e.Channel == (FourBitNumber)9);
 
         percussionEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Convert_RepeatedMeasure_IsPlayedTwice_NotesAndClicks()
+    {
+        var score = SingleNoteScore();
+        score.Parts[0].Staves[0].Measures[0].EndBarline = BarlineType.RepeatEnd;
+
+        long[] Starts(MidiFile file) => file.GetTrackChunks().SelectMany(t => t.GetTimedEvents())
+            .Where(e => e.Event is NoteOnEvent on && on.Velocity > 0).Select(e => e.Time).Distinct().Order().ToArray();
+
+        Starts(CreateConverter().Convert(score)).Should().Equal(0, 4 * 480);
     }
 }

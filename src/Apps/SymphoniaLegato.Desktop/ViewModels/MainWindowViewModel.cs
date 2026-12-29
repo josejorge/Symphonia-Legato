@@ -3,12 +3,11 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.4.0
+// Last edit date: 2026-12-28
+// Version: 2.4.0
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -19,6 +18,9 @@ using SymphoniaLegato.Desktop.Services;
 using SymphoniaLegato.NotationEngine;
 
 namespace SymphoniaLegato.Desktop.ViewModels;
+
+/// <summary>Answer to "you have unsaved changes".</summary>
+public enum UnsavedChoice { Save, Discard, Cancel }
 
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
@@ -98,18 +100,53 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Playback always rebuilds from the live score when Play is pressed.
         PlaybackVm.ScoreProvider = () => ScoreEditor?.Editor?.Score;
 
+        PlaybackVm.SelectedMeasures = () => ScoreEditor?.SelectedMeasures;
+
         // Drive the on-sheet playback cursor from engine position updates, and
         // hide it whenever playback returns to the Stopped state.
         _playback.PositionChanged += OnPlaybackPositionChanged;
         PlaybackVm.PropertyChanged += OnPlaybackVmPropertyChanged;
 
-        // Clicking a note arms "play from here".
-        ScoreEditor.PlaybackStartTickChanged += (_, tick) => PlaybackVm.StartTick = tick;
+        // Pressing a piano key writes the note at the caret, like typing its letter.
+        PianoKeyboard.WriteNote = (pitch, asChord) => ScoreEditor?.EnterPitch(pitch, asChord) ?? false;
+
+        // Clicking a note arms "play from here". A cleared selection also reports 0, but
+        // hides the cursor first; only a real click moves the learning mode.
+        ScoreEditor.PlaybackStartTickChanged += (_, tick) =>
+        {
+            PlaybackVm.StartTick = tick;
+            if (ScoreEditor.PlaybackTick >= 0) PianoKeyboard.JumpTo(tick);
+        };
+
+        PianoKeyboard.ScoreProvider = PlaybackVm.ScoreProvider;
+        PianoKeyboard.StartTick     = () => PlaybackVm.StartTick;
+        PianoKeyboard.ShowPosition  = tick => ScoreEditor.PlaybackTick = tick;
+        PianoKeyboard.Loop          = () => PlaybackVm.Loop;
+        PianoKeyboard.StopPlayback  = () => PlaybackVm.StopCommand.ExecuteAsync(null);
 
         // Mixer tweaks write back into the current score's Staff objects directly
         // (see MixerViewModel) rather than through the undo/redo command system —
         // mark the score dirty so Save captures them and the title bar's "•" shows.
         // Subscribed once here (not per-LoadScore) since MixerVm itself never changes.
+        ScoreEditor.StatusReported += (_, message) => StatusMessage = message;
+
+        // Score Properties edits the score directly; redraw and mark it unsaved.
+        _scorePropertiesVm.ApplyTimeSignature = meter =>
+        {
+            bool ok = ScoreEditor?.Editor?.ChangeTimeSignature(1, meter) ?? false;
+            if (!ok) StatusMessage = $"Some measures hold more than {meter} allows — the time signature was not changed";
+            return ok;
+        };
+        _scorePropertiesVm.Applied += (_, _) => ScoreEditor?.Editor?.MarkDirty();
+        _syncSettingsVm.CurrentScorePath = () => CurrentFilePath;
+        _syncSettingsVm.PullScoreRequested += async (_, path) => await OpenRecentAsync(path);
+        // The assistant analyses whichever staff is being edited.
+        ScoreEditor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ScoreEditorViewModel.SelectedStaffId)) _aiVm.SetActiveStaff(ScoreEditor.SelectedStaffId);
+        };
+        _gitHistoryVm.ScoreRestored += async (_, path) => await OpenFromPathAsync(path);
+
         MixerVm.MixerChanged += (_, _) => ScoreEditor?.Editor?.MarkDirty();
 
         // Restore persisted preferences (recent files here; MIDI device and sync
@@ -122,73 +159,126 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         foreach (var path in _settings.Current.RecentFiles.Where(File.Exists))
             RecentFiles.Add(path);
 
-        NewScore();
+        _ = _playback.PrepareAsync();
+        CreateNewScore();
     }
 
     // ── File ─────────────────────────────────────────────────────────
 
+    /// <summary>Number of empty measures a new score starts with.</summary>
+    private const int NewScoreMeasures = 4;
+
+    /// <summary>Asks what to do with unsaved changes. Set by the window; with no window
+    /// (tests, automation) nothing is asked.</summary>
+    public Func<Task<UnsavedChoice>>? AskUnsavedChanges { get; set; }
+
+    /// <summary>File pickers, supplied by the window. Null result = cancelled.</summary>
+    public Func<Task<string?>>? PickOpenPath { get; set; }
+    public Func<string, Task<string?>>? PickSavePath { get; set; }
+
+    /// <summary>Call before replacing or closing the score. False means "stay here".</summary>
+    public async Task<bool> ConfirmLeaveScoreAsync()
+    {
+        if (!IsDirty || AskUnsavedChanges is null) return true;
+        return await AskUnsavedChanges() switch
+        {
+            UnsavedChoice.Save    => await SaveCoreAsync(),
+            UnsavedChoice.Discard => true,
+            _                     => false
+        };
+    }
+
     [RelayCommand]
-    private void NewScore()
+    private async Task NewScoreAsync()
+    {
+        if (await ConfirmLeaveScoreAsync()) CreateNewScore();
+    }
+
+    private void CreateNewScore()
     {
         var score = Score.CreatePianoScore("Untitled");
+        // Part of the new document, so it is neither "unsaved" nor undoable.
+        NewEditor(score).AddMeasures(0, NewScoreMeasures);
         LoadScore(score);
-        // Add 4 empty measures so the canvas has content to render
-        ScoreEditor?.Editor?.AddMeasures(0, 4);
         CurrentFilePath = null;
         StatusMessage = "New score created";
     }
 
+    private static ScoreEditor NewEditor(Score score) =>
+        new(score, Microsoft.Extensions.Logging.Abstractions.NullLogger<ScoreEditor>.Instance);
+
     [RelayCommand]
     private async Task OpenAsync()
     {
-        OpenFileRequested?.Invoke(this, EventArgs.Empty);
-        await Task.CompletedTask;
+        if (PickOpenPath is null || !await ConfirmLeaveScoreAsync()) return;
+        if (await PickOpenPath() is { } path) await OpenFromPathAsync(path);
     }
 
     [RelayCommand]
-    private async Task SaveAsync()
-    {
-        if (ScoreEditor?.Editor is null) return;
+    private Task SaveAsync() => SaveCoreAsync();
 
-        if (CurrentFilePath is null)
+    [RelayCommand]
+    private Task SaveAsAsync() => SaveAsCoreAsync();
+
+    /// <summary>Saves in place. Returns false if the user cancelled or saving failed.</summary>
+    private async Task<bool> SaveCoreAsync()
+    {
+        // Imported MusicXML/MIDI would lose data if overwritten, so ask for a new name.
+        bool ownFormat = string.Equals(Path.GetExtension(CurrentFilePath), ".enscore", StringComparison.OrdinalIgnoreCase);
+        return CurrentFilePath is not null && ownFormat
+            ? await SaveToPathAsync(CurrentFilePath)
+            : await SaveAsCoreAsync();
+    }
+
+    private async Task<bool> SaveAsCoreAsync()
+    {
+        if (PickSavePath is null || CurrentScore is not { } score) return false;
+        string name = CurrentFilePath is null ? score.Title : Path.GetFileNameWithoutExtension(CurrentFilePath);
+        return await PickSavePath(name) is { } path && await SaveToPathAsync(path);
+    }
+
+    public async Task<bool> SaveToPathAsync(string path)
+    {
+        if (ScoreEditor?.Editor is not { } editor) return false;
+        try
         {
-            await SaveAsAsync();
-            return;
+            await _repository.SaveAsync(editor.Score, path);
         }
-
-        await _repository.SaveAsync(ScoreEditor.Editor.Score, CurrentFilePath);
-        ScoreEditor.Editor.MarkSaved();
-        IsDirty = false;
-        StatusMessage = $"Saved: {Path.GetFileName(CurrentFilePath)}";
-    }
-
-    [RelayCommand]
-    private async Task SaveAsAsync()
-    {
-        SaveAsRequested?.Invoke(this, EventArgs.Empty);
-        await Task.CompletedTask;
-    }
-
-    // Called by MainWindow after the user picks a file path
-    public async Task SaveToPathAsync(string path)
-    {
-        if (ScoreEditor?.Editor is null) return;
-        await _repository.SaveAsync(ScoreEditor.Editor.Score, path);
-        ScoreEditor.Editor.MarkSaved();
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Saving {Path} failed", path);
+            StatusMessage = $"Could not save: {ex.Message}";
+            return false;
+        }
+        editor.MarkSaved();
         CurrentFilePath = path;
-        IsDirty = false;
+        OnScoreChanged(this, EventArgs.Empty); // refresh the title and unsaved marker
         StatusMessage = $"Saved: {Path.GetFileName(path)}";
         AddToRecentFiles(path);
+        _gitHistoryVm.SetScorePath(path);
+        return true;
     }
 
     public async Task OpenFromPathAsync(string path)
     {
-        var score = await _repository.LoadAsync(path);
-        if (score is null) { StatusMessage = "Could not open file"; return; }
+        Score? score;
+        try
+        {
+            score = await _repository.LoadAsync(path);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Opening {Path} failed", path);
+            StatusMessage = $"Could not open {Path.GetFileName(path)}: {ex.Message}";
+            return;
+        }
+        if (score is null) { StatusMessage = $"Could not open {Path.GetFileName(path)}"; return; }
         LoadScore(score);
         CurrentFilePath = path;
-        StatusMessage = $"Opened: {score.Title}";
+        StatusMessage = $"Opened: {score.Title}" +
+            (score.ImportWarnings.Count > 0 ? " — " + string.Join("; ", score.ImportWarnings) : "");
         AddToRecentFiles(path);
+        _gitHistoryVm.SetScorePath(path);
     }
 
     /// <summary>Moves/inserts a path at the top of the recent-files list (capped, newest
@@ -217,7 +307,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _settings.Save();
             return;
         }
-        await OpenFromPathAsync(path);
+        if (await ConfirmLeaveScoreAsync()) await OpenFromPathAsync(path);
     }
 
     // ── Edit ──────────────────────────────────────────────────────────
@@ -258,10 +348,55 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Zoom = ScoreEditor.Zoom;
     }
 
+    // One side panel at a time: side by side they squeezed the sheet out of the window.
+    partial void OnShowMixerChanged(bool value)       => SidePanelChanged(value, nameof(ShowMixer));
+    partial void OnShowMetronomeChanged(bool value)   => SidePanelChanged(value, nameof(ShowMetronome));
+    partial void OnShowGitHistoryChanged(bool value)  => SidePanelChanged(value, nameof(ShowGitHistory));
+    partial void OnShowAIAssistantChanged(bool value) => SidePanelChanged(value, nameof(ShowAIAssistant));
+
+    public bool HasSidePanel => ShowMixer || ShowMetronome || ShowGitHistory || ShowAIAssistant;
+
+    public string SidePanelTitle => ShowMixer ? "Mixer" : ShowMetronome ? "Metronome"
+        : ShowGitHistory ? "Version history" : "AI assistant";
+
+    /// <summary>Opening a panel closes the others.</summary>
+    private void SidePanelChanged(bool opened, string panel)
+    {
+        if (opened)
+        {
+            if (panel != nameof(ShowMixer))       ShowMixer       = false;
+            if (panel != nameof(ShowMetronome))   ShowMetronome   = false;
+            if (panel != nameof(ShowGitHistory))  ShowGitHistory  = false;
+            if (panel != nameof(ShowAIAssistant)) ShowAIAssistant = false;
+        }
+        OnPropertyChanged(nameof(HasSidePanel));
+        OnPropertyChanged(nameof(SidePanelTitle));
+    }
+
+    [RelayCommand]
+    private void CloseSidePanel() =>
+        ShowMixer = ShowMetronome = ShowGitHistory = ShowAIAssistant = false;
+
     [RelayCommand]
     private void ToggleMixer()         => ShowMixer         = !ShowMixer;
     [RelayCommand]
     private void TogglePianoKeyboard() => ShowPianoKeyboard = !ShowPianoKeyboard;
+
+    [RelayCommand]
+    private void ToggleLearning()
+    {
+        if (PianoKeyboard is not { } piano) return;
+        piano.IsLearning = !piano.IsLearning;
+        if (piano.IsLearning) ShowPianoKeyboard = true; // that is where the lights are
+    }
+
+    [RelayCommand]
+    private void ToggleWaitForMe()
+    {
+        if (PianoKeyboard is not { } piano) return;
+        piano.WaitForMe = !piano.WaitForMe;
+        if (piano.WaitForMe) ShowPianoKeyboard = true;
+    }
     [RelayCommand]
     private void ToggleGitHistory()  => ShowGitHistory  = !ShowGitHistory;
     [RelayCommand]
@@ -325,6 +460,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private void ShowAbout() => AboutRequested?.Invoke(this, _aboutVm);
 
     [RelayCommand]
+    private void ShowManual() => ManualRequested?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
     private void ShowShortcuts() => ShortcutsRequested?.Invoke(this, _shortcutsVm);
 
     [RelayCommand]
@@ -346,18 +484,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public event EventHandler<MidiSettingsViewModel>? MidiSettingsRequested;
     public event EventHandler<SyncSettingsViewModel>? SyncSettingsRequested;
     public event EventHandler<string>? ExportRequested;   // payload: "pdf", "png", "svg", "musicxml", "midi"
-    public event EventHandler? OpenFileRequested;
-    public event EventHandler? SaveAsRequested;
+    public event EventHandler? ManualRequested;
     public event EventHandler<AppTheme>? ThemeChangeRequested;
 
     // ── Helpers ───────────────────────────────────────────────────────
 
     private void LoadScore(Score score)
     {
-        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<ScoreEditor>.Instance;
-        var editor = new ScoreEditor(score, logger);
+        // Never keep playing the previous score behind the new one.
+        PlaybackVm?.StopCommand.Execute(null);
+
+        var editor = NewEditor(score);
         editor.ScoreChanged += OnScoreChanged;
         ScoreEditor?.Initialize(editor);
+        PlaybackVm?.OnScoreReplaced();
+        PianoKeyboard?.OnScoreReplaced();
         Title = $"{score.Title} — Symphonia Legato";
         IsDirty = false;
 
@@ -375,6 +516,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         IsDirty = ScoreEditor?.Editor?.IsDirty ?? false;
         Title = $"{ScoreEditor?.Editor?.Score.Title}{(IsDirty ? " •" : "")} — Symphonia Legato";
+        PlaybackVm?.OnScoreChanged();
+        PianoKeyboard?.OnScoreChanged();
     }
 
     public Score? CurrentScore => ScoreEditor?.Editor?.Score;
@@ -389,17 +532,26 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         double ticks = e.Position.TotalSeconds * bpm / 60.0 * 1024.0;
         Dispatcher.UIThread.Post(() =>
         {
-            if (ScoreEditor is not null) ScoreEditor.PlaybackTick = ticks;
+            // Back from performance time to the place on the paper, following repeats.
+            if (ScoreEditor is not null) ScoreEditor.PlaybackTick = PlaybackOrder.Of(score).ToWritten(ticks);
         });
     }
 
     private void OnPlaybackVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(PlaybackViewModel.State) &&
-            PlaybackVm?.State == PlaybackState.Stopped)
+        if (e.PropertyName == nameof(PlaybackViewModel.Loop))
+        {
+            if (ScoreEditor is not null) ScoreEditor.Loop = PlaybackVm?.Loop;
+            PianoKeyboard?.OnLoopChanged();
+        }
+        if (e.PropertyName != nameof(PlaybackViewModel.State)) return;
+        if (PlaybackVm?.State == PlaybackState.Playing) PianoKeyboard?.OnPlaybackStarted();
+        if (PlaybackVm?.State == PlaybackState.Stopped)
         {
             Dispatcher.UIThread.Post(() =>
             {
+                if (PianoKeyboard?.WaitForMe == true) return; // the cursor shows where it waits
+                PianoKeyboard?.OnPlaybackStopped();
                 if (ScoreEditor is not null) ScoreEditor.PlaybackTick = -1;
             });
         }
@@ -408,12 +560,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     // ── Demo score ────────────────────────────────────────────────────
 
     [RelayCommand]
-    private void LoadDemoScore()
+    private async Task LoadDemoScoreAsync()
     {
+        if (!await ConfirmLeaveScoreAsync()) return;
         var score = Score.CreatePianoScore("Demo — Ode to Joy");
-        LoadScore(score);
-        var editor = ScoreEditor?.Editor;
-        if (editor is null) return;
+        var editor = NewEditor(score);
 
         editor.AddMeasures(0, 8);
         var treble = score.Parts[0].Staves[0];
@@ -433,6 +584,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         for (int bar = 0; bar < bassRoots.Length; bar++)
             AppendDemoNote(editor, bass, Clef.Bass, bassRoots[bar], bar + 1, whole: true);
 
+        LoadScore(score);
+        CurrentFilePath = null;
         StatusMessage = "Demo score loaded — press Play ▶ to hear it and watch the cursor.";
     }
 

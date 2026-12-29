@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.4.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -28,11 +28,23 @@ public sealed class Note
     /// <summary>Null = rest.</summary>
     public Pitch? Pitch { get; set; }
 
+    private int _voice = 1;
+    /// <summary>1 or 2. Two voices on a staff are independent: each has its own rhythm, e.g. a
+    /// melody (1, stems up) over held notes (2, stems down).</summary>
+    public int Voice { get => _voice; set => _voice = Math.Clamp(value, 1, Measure.MaxVoices); }
+
     public Duration Duration { get; set; }
     public int TickOffset { get; set; }
 
+    /// <summary>Notes and rests of one tuplet share this value and follow each other in one
+    /// measure. A tuplet is always complete: what is not played is a rest.</summary>
+    public Guid? TupletGroup { get; set; }
+
     public bool IsRest => Pitch is null;
+    /// <summary>Derived: the previous note is tied into this one (set by ScorePostProcessor).</summary>
     public bool IsTiedFrom { get; set; }
+    /// <summary>This note is tied to the next one. Ignored while the next note has a
+    /// different pitch, so deleting and undoing never corrupts a tie.</summary>
     public bool IsTiedTo { get; set; }
     public bool IsSlurStart { get; set; }
     public bool IsSlurEnd { get; set; }
@@ -68,8 +80,34 @@ public sealed class Note
     /// <summary>True when this note needs an explicit accidental drawn.</summary>
     public bool ShowAccidental { get; set; }
 
+    /// <summary>Same as <see cref="ShowAccidental"/>, one entry per <see cref="ChordNotes"/> pitch.</summary>
+    public List<bool> ChordShowAccidentals { get; init; } = [];
+
     // ── Lyrics ──────────────────────────────────────────────────────
     public List<Lyric> Lyrics { get; init; } = [];
+
+    /// <summary>A separate note with the same music. State the score works out for itself
+    /// (beams, stems, positions) is left to be derived again.</summary>
+    /// <param name="keepId">True to stand in for this note, so slurs and the selection still
+    /// find it; false for an independent copy.</param>
+    public Note Copy(bool keepId = false)
+    {
+        var copy = new Note
+        {
+            Id = keepId ? Id : Guid.NewGuid(),
+            Voice = Voice, Pitch = Pitch, Duration = Duration, TickOffset = TickOffset, TupletGroup = TupletGroup, IsTiedTo = IsTiedTo,
+            Articulation = Articulation, Hand = Hand, PitchBend = PitchBend, Velocity = Velocity, Fingering = Fingering
+        };
+        copy.ChordNotes.AddRange(ChordNotes);
+        copy.Lyrics.AddRange(Lyrics.Select(l => new Lyric
+        {
+            NoteId = copy.Id, Text = l.Text, Verse = l.Verse, Syllable = l.Syllable
+        }));
+        return copy;
+    }
+
+    /// <summary>A rest standing exactly where this note is.</summary>
+    public Note ToRest() => new() { Id = Id, Voice = Voice, Duration = Duration, TickOffset = TickOffset, TupletGroup = TupletGroup, Hand = Hand };
 
     public override string ToString() =>
         IsRest ? $"Rest({Duration})" : $"{Pitch}({Duration})";

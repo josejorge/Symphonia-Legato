@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -37,12 +37,12 @@ public static class ChordDetector
         var keySig = score.InitialKeySignature;
         var result = new List<HarmonyMeasure>();
 
-        for (int i = 0; i < staff.Measures.Count; i++)
+        var measures = staff.Measures.OrderBy(m => m.Number).ToList();
+        for (int i = 0; i < measures.Count; i++)
         {
-            var measure = staff.Measures[i];
-            // Override key sig if this measure has a change
-            var effectiveKey = measure.KeySignatureChange ?? keySig;
-            var chords = DetectInMeasure(measure, effectiveKey);
+            // A key change holds until the next one, not just for its own measure.
+            keySig = measures[i].KeySignatureChange ?? keySig;
+            var chords = DetectInMeasure(measures[i], keySig);
             result.Add(new HarmonyMeasure { MeasureNumber = i, Chords = chords });
         }
 
@@ -64,21 +64,27 @@ public static class ChordDetector
         var chords = new List<ChordLabel>();
         foreach (var group in byTick)
         {
-            var pitchClasses = group
-                .SelectMany(n => n.ChordNotes.Prepend(n.Pitch!.Value))
-                .Select(p => p.MidiNumber % 12)
+            var sounding = group.SelectMany(n => n.ChordNotes.Prepend(n.Pitch!.Value))
+                .Select(p => p.MidiNumber).ToList();
+            var pitchClasses = sounding
+                .Select(midi => midi % 12)
                 .Distinct()
                 .OrderBy(x => x)
                 .ToList();
 
-            var label = IdentifyChord(pitchClasses, keySig);
+            var label = IdentifyChord(pitchClasses, keySig, sounding.Min() % 12);
             if (label is not null) chords.Add(label);
         }
 
         return chords;
     }
 
-    public static ChordLabel? IdentifyChord(List<int> pitchClasses, KeySignature keySig)
+    /// <summary>Names the chord formed by a set of pitch classes (0 = C), or null if empty.</summary>
+    /// <param name="pitchClasses">Distinct pitch classes sounding together.</param>
+    /// <param name="keySig">Key used for the Roman numeral.</param>
+    /// <param name="bassPitchClass">Pitch class of the lowest sounding note, which decides
+    /// the inversion. Pitch classes alone cannot tell; without it, root position is assumed.</param>
+    public static ChordLabel? IdentifyChord(List<int> pitchClasses, KeySignature keySig, int? bassPitchClass = null)
     {
         if (pitchClasses.Count == 0) return null;
 
@@ -96,8 +102,7 @@ public static class ChordDetector
             if (score > bestScore)
             {
                 bestScore = score;
-                int bassPc = pitchClasses.Min();
-                best = BuildLabel(root, quality, bassPc, keySig);
+                best = BuildLabel(root, quality, bassPitchClass ?? root, keySig);
             }
         }
 

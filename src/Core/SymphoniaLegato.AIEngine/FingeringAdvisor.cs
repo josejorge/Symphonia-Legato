@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -30,9 +30,9 @@ public static class FingeringAdvisor
 
         bool isRightHand = staff.DefaultClef == Clef.Treble || staff.IsGrandStaffTop;
         var notes = staff.Measures
-            .SelectMany(m => m.Notes)
-            .Where(n => n.Pitch is not null)
-            .OrderBy(n => n.TickOffset)
+            .OrderBy(m => m.Number)
+            // TickOffset restarts in every measure, so sort inside each one only.
+            .SelectMany(m => m.Notes.Where(n => n.Pitch is not null).OrderBy(n => n.TickOffset))
             .ToList();
 
         var assignments = AssignFingers(notes, isRightHand);

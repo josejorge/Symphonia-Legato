@@ -4,8 +4,8 @@ Description: XAML layout for the Plugin Manager dialog.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.0.1
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -36,7 +36,7 @@ Version: 1.0.0
                 Command="{Binding LoadPluginsCommand}"
                 Margin="8,0,0,0"
                 Background="{DynamicResource AccentColor}"
-                Foreground="White" CornerRadius="4" Padding="10,6"/>
+                Foreground="{DynamicResource AccentForeground}" CornerRadius="4" Padding="10,6"/>
       </Grid>
     </Border>
 
@@ -100,7 +100,7 @@ Version: 1.0.0
                 Content="Close"
                 Command="{Binding CloseCommand}"
                 Background="{DynamicResource AccentColor}"
-                Foreground="White" CornerRadius="4" Padding="10,6"/>
+                Foreground="{DynamicResource AccentForeground}" CornerRadius="4" Padding="10,6"/>
       </Grid>
     </Border>
 

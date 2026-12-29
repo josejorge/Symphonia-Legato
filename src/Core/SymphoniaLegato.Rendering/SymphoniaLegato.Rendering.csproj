@@ -17,5 +17,10 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.2.3" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <!-- Reads outlines from the music font. Must stay the version Avalonia.Skia uses. -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <EmbeddedResource Include="Fonts\Leland.otf" LogicalName="Leland.otf" />
+    <!-- The font's licence has to travel with it. -->
+    <None Include="Fonts\Leland-*.txt" Link="licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

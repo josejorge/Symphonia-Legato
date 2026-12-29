@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -26,7 +26,7 @@ public sealed class Score
     public string Copyright { get; set; } = string.Empty;
     public string Notes { get; set; } = string.Empty;
 
-    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ModifiedAt { get; set; } = DateTime.UtcNow;
     public string FormatVersion { get; set; } = "1.0";
 
@@ -39,6 +39,10 @@ public sealed class Score
 
     public List<ScoreAnnotation> Annotations { get; init; } = [];
 
+    /// <summary>What an importer had to simplify or leave out, for telling the user.
+    /// Not saved with the score.</summary>
+    public List<string> ImportWarnings { get; init; } = [];
+
     public ScoreAnnotation GetOrCreateAnnotation(int pageNumber)
     {
         var ann = Annotations.FirstOrDefault(a => a.PageNumber == pageNumber);
@@ -50,6 +54,21 @@ public sealed class Score
 
     // Page / layout settings
     public PageSize PageSize { get; set; } = PageSize.A4;
+
+    /// <summary>Selects a preset and its dimensions (portrait). Custom keeps the current ones.</summary>
+    public void SetPageSize(PageSize size)
+    {
+        PageSize = size;
+        (PageWidthMm, PageHeightMm) = size switch
+        {
+            PageSize.Letter => (215.9, 279.4),
+            PageSize.Legal  => (215.9, 355.6),
+            PageSize.A4     => (210.0, 297.0),
+            PageSize.A3     => (297.0, 420.0),
+            _               => (PageWidthMm, PageHeightMm)
+        };
+    }
+
     public double PageWidthMm { get; set; } = 210;
     public double PageHeightMm { get; set; } = 297;
     public double MarginTopMm { get; set; } = 15;

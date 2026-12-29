@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using FluentAssertions;
 using SymphoniaLegato.Core.Models;
@@ -41,19 +41,18 @@ public sealed class ScoreTests
         measure.AddNote(new Note { Duration = Duration.Quarter });
 
         measure.UsedTicks.Should().Be(2048);
-        measure.RemainingTicks.Should().Be(2048);
-        measure.IsFull.Should().BeFalse();
+        measure.RemainingIn(1).Should().Be(2048);
+        measure.RemainingIn(1).Should().BePositive();
     }
 
     [Fact]
-    public void Measure_IsFull_WhenFilledExactly()
+    public void Measure_HasNoRoomLeft_WhenFilledExactly()
     {
         var measure = new Measure { TimeSignature = TimeSignature.Common };
         for (int i = 0; i < 4; i++)
             measure.AddNote(new Note { Duration = Duration.Quarter });
 
-        measure.IsFull.Should().BeTrue();
-        measure.RemainingTicks.Should().Be(0);
+        measure.RemainingIn(1).Should().Be(0);
     }
 
     [Fact]

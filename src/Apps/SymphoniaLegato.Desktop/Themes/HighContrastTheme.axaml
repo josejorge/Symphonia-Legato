@@ -4,8 +4,8 @@ Description: High-contrast theme resource overrides (WCAG 2.1 AA+), appended ove
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 1.1.1
 -->
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -19,15 +19,17 @@ Version: 1.0.0
       <SolidColorBrush x:Key="PanelBackground"     Color="#0A0A0A"/>
       <SolidColorBrush x:Key="ToolbarBackground"   Color="#000000"/>
       <SolidColorBrush x:Key="MenuBackground"      Color="#000000"/>
-      <SolidColorBrush x:Key="StatusBarBackground" Color="#005ABB"/>
+      <SolidColorBrush x:Key="StatusBarBackground" Color="#000000"/>
       <SolidColorBrush x:Key="CardBackground"      Color="#1A1A1A"/>
 
       <SolidColorBrush x:Key="ForegroundColor"     Color="#FFFFFF"/>
       <SolidColorBrush x:Key="ForegroundDimColor"  Color="#DDDDDD"/>
       <SolidColorBrush x:Key="AccentColor"         Color="#FFFF00"/>
+      <SolidColorBrush x:Key="AccentForeground"  Color="#000000"/>
       <SolidColorBrush x:Key="AccentHoverColor"    Color="#FFFF88"/>
       <SolidColorBrush x:Key="BorderBrush"         Color="#FFFFFF"/>
       <SolidColorBrush x:Key="SelectionColor"      Color="#005ABB"/>
+      <SolidColorBrush x:Key="FeltColor"           Color="#FFFF00"/>
 
     </Style.Resources>
   </Style>
@@ -60,10 +62,6 @@ Version: 1.0.0
     <Setter Property="CornerRadius" Value="2"/>
   </Style>
 
-  <!-- ── TextBlock ──────────────────────────────────────────────── -->
-  <Style Selector="TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
-  </Style>
 
   <!-- ── Menu ───────────────────────────────────────────────────── -->
   <Style Selector="Menu">
@@ -73,12 +71,6 @@ Version: 1.0.0
   <Style Selector="MenuItem">
     <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
     <Setter Property="Background" Value="{DynamicResource MenuBackground}"/>
-  </Style>
-
-  <!-- ── RadioButton ─────────────────────────────────────────────── -->
-  <Style Selector="RadioButton">
-    <Setter Property="Foreground"  Value="{DynamicResource ForegroundColor}"/>
-    <Setter Property="Background"  Value="Transparent"/>
   </Style>
 
 </Styles>

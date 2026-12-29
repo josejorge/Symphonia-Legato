@@ -4,8 +4,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
-// Last edit date: 2026-09-16
-// Version: 1.2.1
+// Last edit date: 2026-12-28
+// Version: 1.3.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -59,6 +59,10 @@ public sealed class App : Application
     {
         _highContrastStyle ??= MakeStyleInclude("Themes/HighContrastTheme.axaml");
         _lightStyle        ??= MakeStyleInclude("Themes/LightTheme.axaml");
+
+        // Text boxes, lists, menus and scroll bars take their colours from Avalonia's own
+        // light/dark variant; without this they stayed dark on the light theme.
+        RequestedThemeVariant = theme == AppTheme.Light ? ThemeVariant.Light : ThemeVariant.Dark;
 
         SetOverlay(_highContrastStyle, active: theme == AppTheme.HighContrast);
         SetOverlay(_lightStyle,        active: theme == AppTheme.Light);

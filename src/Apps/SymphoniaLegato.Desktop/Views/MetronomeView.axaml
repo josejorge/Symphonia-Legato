@@ -4,86 +4,61 @@ Description: XAML layout for the metronome sidebar panel.
 Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
-Last edit date: 2026-09-15
-Version: 1.0.0
+Last edit date: 2026-12-28
+Version: 2.0.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SymphoniaLegato.Desktop.ViewModels"
              xmlns:conv="using:SymphoniaLegato.Desktop.Converters"
              x:Class="SymphoniaLegato.Desktop.Views.MetronomeView"
-             x:DataType="vm:MetronomeViewModel"
-             MinWidth="200">
+             x:DataType="vm:MetronomeViewModel">
 
   <UserControl.Resources>
     <conv:BoolToStartStopConverter x:Key="StartStop"/>
   </UserControl.Resources>
 
-  <StackPanel Spacing="10" Margin="12">
+  <ScrollViewer>
+    <StackPanel Spacing="14" Margin="14,6,14,14">
 
-    <!-- Beat number -->
-    <Border Background="{DynamicResource CardBackground}"
-            CornerRadius="8" Padding="16,10"
-            HorizontalAlignment="Center" MinWidth="100">
-      <TextBlock Text="{Binding CurrentBeat}"
-                 FontSize="42" FontWeight="Bold"
-                 HorizontalAlignment="Center"
-                 Foreground="{DynamicResource AccentColor}"
-                 AutomationProperties.Name="Current beat"/>
-    </Border>
+      <!-- Current beat -->
+      <Border Classes="card">
+        <StackPanel>
+          <TextBlock Text="{Binding CurrentBeat}" FontSize="52" FontWeight="Bold"
+                     HorizontalAlignment="Center" Foreground="{DynamicResource AccentColor}"
+                     AutomationProperties.Name="Current beat"/>
+          <TextBlock Classes="caption" HorizontalAlignment="Center"
+                     Text="{Binding BeatsPerMeasure, StringFormat='beat of {0}'}"/>
+        </StackPanel>
+      </Border>
 
-    <!-- BPM -->
-    <StackPanel Spacing="4" HorizontalAlignment="Center">
-      <NumericUpDown Value="{Binding Bpm}"
-                     Minimum="20" Maximum="400"
-                     Width="120" FontSize="22" FontWeight="Bold"
-                     FormatString="0"
-                     AutomationProperties.Name="Tempo in BPM"/>
-      <TextBlock Text="BPM" FontSize="11" HorizontalAlignment="Center"
-                 Foreground="{DynamicResource ForegroundDimColor}"/>
-    </StackPanel>
+      <StackPanel Spacing="4">
+        <TextBlock Classes="caption" Text="Tempo (beats per minute)"/>
+        <NumericUpDown Value="{Binding Bpm}" Minimum="20" Maximum="400" FormatString="0"
+                       FontSize="18" AutomationProperties.Name="Tempo in BPM"/>
+      </StackPanel>
 
-    <!-- Beats per measure + subdivision -->
-    <StackPanel Spacing="6">
-      <Grid ColumnDefinitions="Auto,*">
-        <TextBlock Grid.Column="0" Text="Beats/bar:"
-                   VerticalAlignment="Center" FontSize="11"
-                   Foreground="{DynamicResource ForegroundDimColor}"
-                   Margin="0,0,8,0"/>
-        <NumericUpDown Grid.Column="1"
-                       Value="{Binding BeatsPerMeasure}"
-                       Minimum="1" Maximum="16"
-                       AutomationProperties.Name="Beats per measure"/>
+      <Grid ColumnDefinitions="*,12,*">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="caption" Text="Beats per bar"/>
+          <NumericUpDown Value="{Binding BeatsPerMeasure}" Minimum="1" Maximum="16" FormatString="0"
+                         AutomationProperties.Name="Beats per measure"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Spacing="4">
+          <TextBlock Classes="caption" Text="Click on every"/>
+          <ComboBox ItemsSource="{x:Static vm:MetronomeViewModel.SubdivisionOptions}"
+                    SelectedIndex="{Binding SubdivisionIndex}" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="Click division"/>
+        </StackPanel>
       </Grid>
-      <Grid ColumnDefinitions="Auto,*">
-        <TextBlock Grid.Column="0" Text="Division:"
-                   VerticalAlignment="Center" FontSize="11"
-                   Foreground="{DynamicResource ForegroundDimColor}"
-                   Margin="0,0,8,0"/>
-        <ComboBox Grid.Column="1"
-                  ItemsSource="{x:Static vm:MetronomeViewModel.SubdivisionOptions}"
-                  SelectedIndex="{Binding SubdivisionIndex}"/>
+
+      <Grid ColumnDefinitions="*,12,*">
+        <Button Classes="tool wide" Content="Tap tempo" Command="{Binding TapCommand}"
+                ToolTip.Tip="Click in time to set the tempo" AutomationProperties.Name="Tap tempo"/>
+        <Button Grid.Column="2" Classes="tool wide primary"
+                Content="{Binding IsRunning, Converter={StaticResource StartStop}}"
+                Command="{Binding StartStopCommand}" AutomationProperties.Name="Start or stop metronome"/>
       </Grid>
     </StackPanel>
-
-    <!-- Tap + Start/Stop -->
-    <Grid ColumnDefinitions="*,8,*">
-      <Button Grid.Column="0"
-              Content="TAP"
-              Command="{Binding TapCommand}"
-              HorizontalAlignment="Stretch"
-              Background="{DynamicResource CardBackground}"
-              CornerRadius="6" Padding="0,10" FontSize="12"
-              AutomationProperties.Name="Tap tempo"/>
-      <Button Grid.Column="2"
-              Content="{Binding IsRunning, Converter={StaticResource StartStop}}"
-              Command="{Binding StartStopCommand}"
-              HorizontalAlignment="Stretch"
-              Background="{DynamicResource AccentColor}"
-              Foreground="White"
-              CornerRadius="6" Padding="0,10" FontSize="12"
-              AutomationProperties.Name="Start or stop metronome"/>
-    </Grid>
-
-  </StackPanel>
+  </ScrollViewer>
 </UserControl>

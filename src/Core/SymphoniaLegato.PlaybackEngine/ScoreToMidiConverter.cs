@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.2.0
+// Last edit date: 2026-12-28
+// Version: 2.3.0
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -25,7 +25,11 @@ public sealed class ScoreToMidiConverter
 
     public ScoreToMidiConverter(ILogger<ScoreToMidiConverter> logger) => _logger = logger;
 
-    public MidiFile Convert(Score score, bool includeMetronome = false, bool includeCountIn = false)
+    /// <summary>Writes the performance out as MIDI. With a section (in played ticks), only that
+    /// stretch, cut exactly at its ends so that it can be looped: nothing sounds beyond it and
+    /// silence at the end counts.</summary>
+    public MidiFile Convert(Score score, bool includeMetronome = false, bool includeCountIn = false,
+        (int Start, int End)? section = null)
     {
         var file = new MidiFile { TimeDivision = new TicksPerQuarterNoteTimeDivision(MidiPPQ) };
 
@@ -33,49 +37,33 @@ public sealed class ScoreToMidiConverter
         // muted for this conversion, on top of its own IsMuted flag.
         bool anySolo = score.Parts.SelectMany(p => p.Staves).Any(s => s.IsSolo);
 
-        int channelIndex = 0;
-        foreach (var part in score.Parts)
-        foreach (var staff in part.Staves)
-        {
-            if (channelIndex >= 16) break;
-            if (channelIndex == 9) channelIndex++; // skip percussion channel
+        // Count-in: the music starts one bar later and that bar gets its own clicks. It is
+        // part of the file, so it is as precise as the piece itself. Only the notes move:
+        // delaying the tempo event too would play the clicks at MIDI's default 120 BPM.
+        var order = PlaybackOrder.Of(score);
+        var firstMeter = section is { } s0 ? order.StepAt(s0.Start)?.Meter ?? FirstTimeSignature(score) : FirstTimeSignature(score);
+        int musicStart = includeCountIn ? firstMeter.TicksPerMeasure : 0;
 
+        // Repeats are written out: MIDI has no repeat signs.
+        int index = 0;
+        foreach (var staff in score.Parts.SelectMany(p => p.Staves))
+        {
             bool effectivelyMuted = staff.IsMuted || (anySolo && !staff.IsSolo);
-
-            // Emit the tempo on the first track so the score's InitialTempo is
-            // honoured (otherwise DryWetMidi defaults every score to 120 BPM).
-            var track = BuildTrack(staff, channelIndex, score.InitialTempo, effectivelyMuted,
-                includeTempo: file.Chunks.Count == 0);
-            file.Chunks.Add(track);
-            channelIndex++;
+            file.Chunks.Add(BuildTrack(staff, order, ChannelFor(index), effectivelyMuted, musicStart, section,
+                index == 0 ? score.InitialTempo : null));
+            index++;
         }
 
-        // A sample-accurate metronome track beats alongside the music (channel 10,
-        // GM percussion). Baked into the file so timing is exact — far tighter than
-        // firing clicks from a UI timer.
+        // Clicks are baked into the file: far tighter than firing them from a UI timer.
         if (includeMetronome)
-            file.Chunks.Add(BuildMetronomeTrack(score));
-
-        // Count-in: rather than firing clicks from a Task.Delay loop before playback
-        // starts (subject to OS timer jitter — see docs/BUGS.md/TODO.md), shift every
-        // existing track later by one bar and prepend a click track for that bar. The
-        // whole count-in then plays through DryWetMidi's own precise internal clock,
-        // same as the rest of the piece.
+            file.Chunks.Add(BuildClickTrack(order.Steps
+                .Where(s => section is not { } part || (s.PlayedStart >= part.Start && s.PlayedStart < part.End))
+                .Select(s => s.Meter), musicStart));
         if (includeCountIn)
-        {
-            var firstTs = score.Parts.SelectMany(p => p.Staves)
-                .SelectMany(s => s.Measures).OrderBy(m => m.Number)
-                .FirstOrDefault()?.TimeSignature ?? score.InitialTimeSignature;
-            long countInMidiTicks = DomainToMidi(firstTs.TicksPerMeasure);
+            file.Chunks.Add(BuildClickTrack([firstMeter], 0));
 
-            foreach (var chunk in file.Chunks.OfType<TrackChunk>())
-            {
-                var first = chunk.Events.FirstOrDefault();
-                if (first is not null) first.DeltaTime += countInMidiTicks;
-            }
-
-            file.Chunks.Add(BuildCountInTrack(firstTs));
-        }
+        if (section is { } cut) // a silent event that makes the file last until the last bar line
+            file.Chunks.Add(new TrackChunk(new MarkerEvent("Loop end") { DeltaTime = DomainToMidi(musicStart + cut.End - cut.Start) }));
 
         _logger.LogDebug("Converted score '{Title}' to MIDI ({Tracks} tracks)", score.Title, file.Chunks.Count);
         return file;
@@ -83,159 +71,88 @@ public sealed class ScoreToMidiConverter
 
     /// <summary>Real-time length of the count-in <see cref="Convert"/> would prepend for this
     /// score — the caller (playback engine) needs this to shift a "play from here" seek target
-    /// by the same amount, since the whole file gets pushed later by one bar.</summary>
-    public static TimeSpan ComputeCountInDuration(Score score)
+    /// by the same amount, since the whole file gets pushed later by one bar. The bar has the
+    /// given meter, or that of the first measure.</summary>
+    public static TimeSpan ComputeCountInDuration(Score score, SymphoniaLegato.Core.Models.TimeSignature? meter = null)
     {
-        var firstTs = score.Parts.SelectMany(p => p.Staves)
-            .SelectMany(s => s.Measures).OrderBy(m => m.Number)
-            .FirstOrDefault()?.TimeSignature ?? score.InitialTimeSignature;
+        var firstTs = meter ?? FirstTimeSignature(score);
         double bpm = Math.Max(1, score.InitialTempo);
         int beats = Math.Max(1, firstTs.Numerator);
         double beatSeconds = 60.0 / bpm * (4.0 / Math.Max(1, firstTs.Denominator));
         return TimeSpan.FromSeconds(beats * beatSeconds);
     }
 
-    /// <summary>Builds one bar's worth of percussion clicks at tick 0 (accented on beat 1) —
-    /// the pre-roll before the rest of the file, which <see cref="Convert"/> has already
-    /// shifted later by exactly this bar's length.</summary>
-    private static TrackChunk BuildCountInTrack(SymphoniaLegato.Core.Models.TimeSignature ts)
+    private const int PercussionChannel = 9;
+    private const int MelodicChannels = 15;
+    internal const int HighWoodBlock = 76, LowWoodBlock = 77;
+    internal const int AccentVelocity = 115, ClickVelocity = 80;
+
+    /// <summary>MIDI channel of the n-th staff. Skips percussion; past 15 staves channels
+    /// are shared, which is better than dropping those staves.</summary>
+    public static int ChannelFor(int staffIndex)
     {
-        var events = new List<MidiEvent>();
-        int beats = Math.Max(1, ts.Numerator);
-        int beatDomain = DomainPPQ * 4 / Math.Max(1, ts.Denominator);
-        long lastEventTick = 0;
-
-        for (int b = 0; b < beats; b++)
-        {
-            long onMidi  = DomainToMidi(b * beatDomain);
-            long offMidi = onMidi + DomainToMidi(beatDomain / 4);
-            bool accent  = b == 0;
-            var note = (SevenBitNumber)(byte)(accent ? 76 : 77);
-            var vel  = (SevenBitNumber)(byte)(accent ? 115 : 85);
-
-            events.Add(new NoteOnEvent(note, vel)
-                { Channel = (FourBitNumber)9, DeltaTime = onMidi - lastEventTick });
-            lastEventTick = onMidi;
-            events.Add(new NoteOffEvent(note, (SevenBitNumber)0)
-                { Channel = (FourBitNumber)9, DeltaTime = offMidi - lastEventTick });
-            lastEventTick = offMidi;
-        }
-        return new TrackChunk(events);
+        int channel = staffIndex % MelodicChannels;
+        return channel >= PercussionChannel ? channel + 1 : channel;
     }
 
-    /// <summary>Builds a percussion click track: one wood-block hit per beat (accented on beat 1).</summary>
-    private static TrackChunk BuildMetronomeTrack(Score score)
+    private static SymphoniaLegato.Core.Models.TimeSignature FirstTimeSignature(Score score) =>
+        score.Parts.SelectMany(p => p.Staves).SelectMany(s => s.Measures).OrderBy(m => m.Number)
+            .FirstOrDefault()?.TimeSignature ?? score.InitialTimeSignature;
+
+    /// <summary>Turns absolute times into a track. MIDI stores each event relative to the
+    /// one before, so overlapping notes only work if everything is sorted first; at the
+    /// same tick, endings go before beginnings so a repeated note is struck again.</summary>
+    private static TrackChunk ToTrack(IEnumerable<MidiEvent> setup, List<(int Tick, bool IsOn, ChannelEvent Event)> notes, int channel)
     {
-        var events = new List<MidiEvent>();
-        var staff = score.Parts.SelectMany(p => p.Staves).FirstOrDefault();
-        if (staff is null) return new TrackChunk(events);
-
-        long absMidi = 0;        // measure start, in MIDI ticks
-        long lastEventTick = 0;
-        foreach (var measure in staff.Measures.OrderBy(m => m.Number))
+        var track = new TrackChunk(setup);
+        long previous = 0;
+        foreach (var (tick, _, e) in notes.OrderBy(n => n.Tick).ThenBy(n => n.IsOn))
         {
-            var ts = measure.TimeSignature;
-            int beats = Math.Max(1, ts.Numerator);
-            int beatDomain = DomainPPQ * 4 / Math.Max(1, ts.Denominator); // domain ticks per beat
-            for (int b = 0; b < beats; b++)
-            {
-                long onMidi  = absMidi + DomainToMidi(b * beatDomain);
-                long offMidi = onMidi + DomainToMidi(beatDomain / 4);
-                bool accent  = b == 0;
-                var note = (SevenBitNumber)(byte)(accent ? 76 : 77); // hi/lo wood block
-                var vel  = (SevenBitNumber)(byte)(accent ? 115 : 80);
-
-                events.Add(new NoteOnEvent(note, vel)
-                    { Channel = (FourBitNumber)9, DeltaTime = onMidi - lastEventTick });
-                lastEventTick = onMidi;
-                events.Add(new NoteOffEvent(note, (SevenBitNumber)0)
-                    { Channel = (FourBitNumber)9, DeltaTime = offMidi - lastEventTick });
-                lastEventTick = offMidi;
-            }
-            absMidi += DomainToMidi(ts.TicksPerMeasure);
+            long time = DomainToMidi(tick);
+            e.Channel = (FourBitNumber)channel;
+            e.DeltaTime = time - previous;
+            previous = time;
+            track.Events.Add(e);
         }
-        return new TrackChunk(events);
+        return track;
     }
 
-    private TrackChunk BuildTrack(Staff staff, int channel, int bpm, bool effectivelyMuted, bool includeTempo)
+    private static void AddNote(List<(int, bool, ChannelEvent)> events, int start, int end, int midi, int velocity)
     {
-        var events = new List<MidiEvent>();
+        events.Add((start, true, new NoteOnEvent((SevenBitNumber)(byte)midi, (SevenBitNumber)(byte)velocity)));
+        events.Add((end, false, new NoteOffEvent((SevenBitNumber)(byte)midi, (SevenBitNumber)0)));
+    }
 
-        // Tempo (microseconds per quarter note) — only on the first track.
-        if (includeTempo)
+    /// <summary>One wood-block hit per beat, accented on beat 1.</summary>
+    private static TrackChunk BuildClickTrack(IEnumerable<SymphoniaLegato.Core.Models.TimeSignature> bars, int start)
+    {
+        var events = new List<(int, bool, ChannelEvent)>();
+        foreach (var meter in bars)
         {
-            long microsecondsPerQuarter = 60_000_000L / Math.Max(1, bpm);
-            events.Add(new SetTempoEvent(microsecondsPerQuarter) { DeltaTime = 0 });
+            int beat = DomainPPQ * 4 / Math.Max(1, meter.Denominator);
+            for (int b = 0; b < meter.Numerator; b++)
+                AddNote(events, start + b * beat, start + b * beat + beat / 4,
+                    b == 0 ? HighWoodBlock : LowWoodBlock, b == 0 ? AccentVelocity : ClickVelocity);
+            start += meter.TicksPerMeasure;
         }
+        return ToTrack([], events, PercussionChannel);
+    }
 
-        // Program change
-        events.Add(new ProgramChangeEvent((SevenBitNumber)staff.Instrument.MidiProgram)
-            { Channel = (FourBitNumber)channel, DeltaTime = 0 });
+    private static TrackChunk BuildTrack(Staff staff, PlaybackOrder order, int channel, bool effectivelyMuted, int start,
+        (int Start, int End)? section, int? bpm)
+    {
+        var ch = (FourBitNumber)channel;
+        var setup = new List<MidiEvent>();
+        if (bpm is { } tempo) setup.Add(new SetTempoEvent(60_000_000L / Math.Max(1, tempo)));
+        setup.Add(new ProgramChangeEvent((SevenBitNumber)(byte)staff.Instrument.MidiProgram) { Channel = ch });
+        setup.Add(new ControlChangeEvent((SevenBitNumber)7, (SevenBitNumber)(byte)staff.Volume) { Channel = ch });
+        setup.Add(new ControlChangeEvent((SevenBitNumber)10, (SevenBitNumber)(byte)staff.Pan) { Channel = ch });
 
-        // Volume & pan
-        events.Add(new ControlChangeEvent((SevenBitNumber)7, (SevenBitNumber)staff.Volume)
-            { Channel = (FourBitNumber)channel, DeltaTime = 0 });
-        events.Add(new ControlChangeEvent((SevenBitNumber)10, (SevenBitNumber)staff.Pan)
-            { Channel = (FourBitNumber)channel, DeltaTime = 0 });
-
-        long absoluteTick = 0;
-        long lastEventTick = 0;
-
-        foreach (var measure in staff.Measures.OrderBy(m => m.Number))
-        {
-            foreach (var note in measure.Notes.Where(n => !n.IsRest).OrderBy(n => n.TickOffset))
-            {
-                long noteStart = absoluteTick + DomainToMidi(note.TickOffset);
-                long noteEnd   = noteStart + DomainToMidi(note.Duration.Ticks);
-
-                // NoteOn
-                events.Add(new NoteOnEvent(
-                    (SevenBitNumber)(note.Pitch?.MidiNumber ?? 60),
-                    (SevenBitNumber)(effectivelyMuted ? 0 : note.Velocity))
-                {
-                    Channel = (FourBitNumber)channel,
-                    DeltaTime = noteStart - lastEventTick
-                });
-                lastEventTick = noteStart;
-
-                // Chord notes
-                foreach (var chordPitch in note.ChordNotes)
-                {
-                    events.Add(new NoteOnEvent(
-                        (SevenBitNumber)chordPitch.MidiNumber,
-                        (SevenBitNumber)(effectivelyMuted ? 0 : note.Velocity))
-                    {
-                        Channel = (FourBitNumber)channel,
-                        DeltaTime = 0
-                    });
-                }
-
-                // NoteOff
-                events.Add(new NoteOffEvent(
-                    (SevenBitNumber)(note.Pitch?.MidiNumber ?? 60),
-                    (SevenBitNumber)0)
-                {
-                    Channel = (FourBitNumber)channel,
-                    DeltaTime = noteEnd - lastEventTick
-                });
-                lastEventTick = noteEnd;
-
-                foreach (var chordPitch in note.ChordNotes)
-                {
-                    events.Add(new NoteOffEvent(
-                        (SevenBitNumber)chordPitch.MidiNumber,
-                        (SevenBitNumber)0)
-                    {
-                        Channel = (FourBitNumber)channel,
-                        DeltaTime = 0
-                    });
-                }
-            }
-
-            absoluteTick += DomainToMidi(measure.TimeSignature.TicksPerMeasure);
-        }
-
-        return new TrackChunk(events);
+        var events = new List<(int, bool, ChannelEvent)>();
+        var (from, to) = section ?? (0, int.MaxValue);
+        foreach (var note in Performance.Of(staff, order).Where(n => n.End > from && n.Start < to))
+            AddNote(events, start + Math.Max(note.Start, from) - from, start + Math.Min(note.End, to) - from, note.Midi, effectivelyMuted ? 0 : note.Velocity);
+        return ToTrack(setup, events, channel);
     }
 
     private static long DomainToMidi(int domainTicks) =>

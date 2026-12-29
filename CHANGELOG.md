@@ -4,8 +4,8 @@ Description: Project documentation: changelog.
 Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
-Last edit date: 2026-12-22
-Version: 1.1.0
+Last edit date: 2026-12-28
+Version: 1.11.0
 -->
 # Changelog
 
@@ -16,6 +16,194 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [7.0.0] — 2026-12-28
+
+### Added
+- **Pen tray**: note lengths, voices, accidentals, ties and slurs sit in one row right above the piano keys.
+- **Drawers** in the pen tray, *Expression*, *Signs* and *Repeats*, show every mark as it looks on paper and stay open
+  while you pick several. New in them: staccatissimo, trill, mordent, turn, *ppp*, *fff* and *sfz*.
+- **Note card**: clicking a written note opens its own tools beside it. Escape or going on writing closes it.
+
+### Changed
+- New colours, ebony, ivory and brass, with a strip of red felt above the keys. The old blue accent looked the same as
+  the blue of the right hand's notes.
+- The buttons for notes, rests, accidentals and marks are drawn with the sheet's own music font.
+- The two crowded rows of small buttons at the top are gone. Zoom moved to the status bar, which is no longer bright blue.
+
+## [6.0.0] — 2026-12-28
+
+### Added
+- **Two voices on one staff**, e.g. a melody over held notes in the same hand. Voice buttons **1** and **2** in the
+  palette, or Alt+1 and Alt+2, choose where new notes go; clicking a note changes to its voice. In selection mode the
+  same buttons move the selected notes to the other voice.
+- Clicking above or below a note of the other voice writes on that note's beat, with rests before it.
+- Where both voices are used, voice 1 has its stems up and voice 2 down, rests move out of the way, and noteheads
+  that would collide stand side by side.
+- Playback and the learning mode play both voices. A key that both want at once is pressed once.
+- `.enscore` and MusicXML files keep both voices. Third and fourth voices from other programs join the chords of the
+  first two where they start together; the status bar says how many notes were left out.
+
+### Changed
+- Selecting, copying, pasting, changing lengths, ties and beams work within one voice.
+- `Measure`: `RemainingIn(voice)` replaces `RemainingTicks` and `IsFull`, and `InsertNote` counts within the note's voice.
+
+## [5.4.0] — 2026-12-28
+
+### Added
+- **Practice loop**: select notes and press Loop (or L) to play just their measures over and over. The measures are
+  shaded on the sheet, and two number boxes next to the button change them, also while playing.
+- "Wait for me" goes round the loop too, and tells how many wrong keys the last round had.
+- With the count-in on, each round of the loop is counted in.
+
+### Changed
+- A loop without selected notes ends after the last measure with music, and keeps the silence at the end of a measure,
+  so the beat stays steady from round to round.
+- `IPlaybackEngine`: `Loop` (a range of measures) replaces `IsLooping`, `LoopStart` and `LoopEnd`.
+
+## [5.3.0] — 2026-12-28
+
+### Fixed
+- **Opening the File menu crashed the program**, and unsaved music was lost with it. The style for the entries of
+  "Recent Files" also applied to that item itself.
+
+### Added
+- Tests that open every menu, submenu and toolbar drop-down with real clicks.
+
+## [5.2.0] — 2026-12-28
+
+### Added
+- **Triplets and other tuplets** (2, 4, 5, 6 or 7 notes): a **3** button and a menu beside it in the
+  palette, or Ctrl+2 to Ctrl+7. The first note creates the whole group with rests, and the next notes
+  replace those rests. In selection mode the same button divides the selected note, or undoes that.
+- Numbers and brackets are drawn on screen and in PNG, PDF and SVG. Playback, the learning mode, MIDI
+  export, copy and paste, and undo all handle tuplets.
+- Tuplets are saved in `.enscore` and MusicXML, and read from other programs' files, which used to
+  have them rounded. Only incomplete or nested tuplets are still rounded, with a message.
+
+### Changed
+- Deleting a note of a tuplet leaves a rest, so the others keep their beat. The group goes with its last note.
+- MusicXML files use 10080 time units per quarter note, so tuplet lengths are exact.
+- A connected MIDI piano moved to the end of the learning mode's roadmap.
+
+### Removed
+- `TupletEngine`, which nothing used.
+
+## [5.1.0] — 2026-12-28
+
+### Added
+- **Learning mode** under the piano keys. **Learn** lights each key for as long as its note lasts while
+  the sheet plays: blue for the right hand, red for the left, paler for the keys that come next, with
+  the finger number if the score has one.
+- **Wait for me**: the music waits until the lit keys are pressed. Practise one hand and the app plays
+  the other. Wrong keys flash orange and are counted. Clicking a note on the sheet continues from there.
+- While learning, piano keys do not write notes, and enough octaves are shown for the whole piece.
+
+### Changed
+- The MIDI converter and the learning mode take their notes from one place, `Performance`.
+- Scan import is on hold in the roadmap until installing Audiveris has been cleared.
+
+## [5.0.0] — 2026-12-28
+
+### Added
+- **Real music symbols**: clefs, notes, rests, flags, accidentals, time signatures, articulations and
+  dynamics come from the Leland font, on screen and in PNG, PDF and SVG. The font is built in.
+- **Repeat signs, first and second endings, and double, final and dashed bar lines** in the palette.
+  They apply to both hands, can be undone, and are saved in `.enscore` and MusicXML.
+- **Playback follows repeats and endings**, with the cursor, metronome, measure number and
+  "play from here". Exported MIDI files contain the repeats written out.
+- A brace and joined bar lines for the two staves of a piano.
+
+### Changed
+- Screen and SVG share one set of drawing rules (`Engraving`), so exports match the screen.
+- Dynamics move down to stay clear of low notes.
+
+### Removed
+- `BarlineType.RepeatBoth`: an end sign followed by a start sign is drawn as one.
+- The unused `VoltaBracket` class; endings are now stored in `Measure.Endings`.
+
+## [4.2.0] — 2026-12-28
+
+### Added
+- **Change the length of a note already on the sheet**: Q / W (shorter / longer), Edit menu, or the
+  note palette in selection mode. Other notes keep their beat. A length that would cross the bar line
+  is refused.
+- **Select several notes** on a staff: Shift+click, Shift+← / →, Ctrl+A. Delete and the ↑ / ↓ keys act
+  on all of them, as one undo step.
+- **Cut, copy and paste** (toolbar, Edit menu, Ctrl+X / C / V), between staves and between scores.
+  Pasting replaces from the selected note on, splits and ties notes at bar lines, and adds measures
+  at the end if needed. Slurs, ties, chords, articulations, fingering and lyrics are copied.
+- `docs/FEATURE_PORTING.md`: what can be taken from MuseScore and Audiveris.
+
+### Changed
+- In selection mode the palette shows the length of the selected note.
+- Shift+click on the staff extends the selection instead of writing a note.
+- `NoteSequencer` moved from ImportExport to Core, shared by importing and pasting.
+
+## [4.1.0] — 2026-12-28
+
+Fixes from trying 4.0.0 by hand. That release's tests passed, but nobody had looked at every panel.
+
+### Added
+- **Note palette** at the top of the window: labelled groups with drawn symbols for note lengths,
+  rests, accidentals, articulations, ties, slurs, dynamics, hairpins, clef, key and time.
+- **New line** button (Ctrl+Enter), and Score ▸ Start or Join Line at Current Measure. Line breaks
+  are saved with the score and can be undone.
+- **Piano keys write notes** at the caret, spelled for the key signature; Shift+click adds to the chord.
+- The measure that receives typed or played notes is highlighted.
+- Application icon (window, taskbar and .exe), generated by `tools/make_icon.ps1`.
+
+### Changed
+- Mixer, Metronome, Version history and AI assistant redesigned as one side panel, shown one at a time.
+- Toolbar icons are drawn, not emoji, and wrap to a second row in narrow windows.
+- In selection mode, accidental buttons change the selected note. The sheet is centred.
+
+### Fixed
+- The metronome panel made no sound.
+- The first note or click after starting was almost silent.
+- The light theme left text boxes and lists dark; coloured buttons had unreadable text.
+- Cut-off or overlapping text in the About, MIDI, Score Properties and Shortcuts dialogs.
+
+## [4.0.0] — 2026-12-28
+
+Stabilisation release. A new test project drives the real main window; run against the
+previous code, 19 of its first 25 tests failed.
+
+### Fixed — note entry and navigation
+- Dot, Rest, entry-mode, Metronome and AI toggles did nothing (each click toggled twice).
+- Notes on ledger lines could not be entered by clicking.
+- Clicking between two notes now inserts; clicking above or below a note builds a chord.
+- Ctrl shortcuts, Ctrl+Z/Y, arrow keys, and Space after a toolbar click now work.
+- Deleting a note and typing continues at that place; New resets the entry point.
+- Several menu items did nothing. All of them now act.
+- The app crashed or lost the cursor when playback scrolled a long score.
+- New, Open and Exit ask before discarding unsaved work.
+- Dialogs opened a second time no longer trigger their earlier, closed copies.
+
+### Fixed — lost data
+- **Saving a piano score dropped the whole left hand.** `.enscore` and MusicXML now keep every
+  staff, plus slurs, ties, dynamics, hairpins, lyrics, articulations, fingering, barlines,
+  tempo marks, and clef, key and meter changes.
+- `.enscore` also keeps subtitle, lyricist, arranger, notes, page size, mixer and annotations.
+- A leftover temporary file no longer makes every later save fail.
+- File ▸ Open failed for MusicXML and MIDI files, although the dialog offered them.
+- MIDI import drifted out of time, split chords, and ignored rests, tempo and meter.
+
+### Fixed — layout, playback, export, analysis
+- Layout rewritten: staves aligned in shared columns, real pages, stems meeting beams.
+- Tied notes sound as one note; overlapping notes no longer produce invalid MIDI.
+- Count-in no longer shifts the cursor; tempo, loop and mixer changes apply while playing.
+- With no MIDI device, playback runs silently to its end instead of hanging.
+- SVG export writes every page, black on white; PNG export has the right resolution.
+- Chord names report the true bass note; key changes persist; fingering follows bar order.
+- Restoring a version from Git History changes only that score and stays on the branch.
+- Android: missing service registration (startup crash) and opened scores never being shown.
+  **Not built or run**: this needs the Android workload.
+
+### Added
+- Tie command, clicking two notes to slur, add/insert/delete measures, key, meter and clef menus.
+- In-app manual; compressed MusicXML (`.mxl`) import; messages saying what an import left out.
+- `SymphoniaLegato.Desktop.Tests`, `tools/bump_header.py`; 201 tests in total (was 139).
 
 ### Changed (2026-12-22)
 - Internal development notes are no longer part of the public repository.

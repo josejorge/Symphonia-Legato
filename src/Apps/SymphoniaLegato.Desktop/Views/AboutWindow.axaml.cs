@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using Avalonia.Controls;
 using SymphoniaLegato.Desktop.ViewModels;
@@ -21,6 +21,15 @@ public sealed partial class AboutWindow : Window
     public AboutWindow(AboutViewModel vm) : this()
     {
         DataContext = vm;
-        vm.CloseRequested += (_, _) => Close();
+        vm.CloseRequested += OnCloseRequested;
+
+        // The view model outlives this window: stay subscribed and every later opening
+        // would also trigger all the earlier, closed windows.
+        Closed += (_, _) =>
+        {
+            vm.CloseRequested -= OnCloseRequested;
+        };
     }
+
+    private void OnCloseRequested(object? sender, EventArgs e) => Close();
 }

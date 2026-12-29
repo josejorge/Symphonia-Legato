@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-02
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using System.Collections.ObjectModel;
 using Avalonia.Threading;
@@ -65,6 +65,9 @@ public sealed partial class AIAssistantViewModel : ViewModelBase
         PracticeText = string.Empty;
         StatusMessage = "Score loaded. Run an analysis to begin.";
     }
+
+    /// <summary>Changes which staff is analysed, keeping any results on screen.</summary>
+    public void SetActiveStaff(Guid staffId) => _activeStaffId = staffId;
 
     // ── Offline commands ─────────────────────────────────────────────────
 
