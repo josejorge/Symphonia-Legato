@@ -25,6 +25,7 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] **No tuplets** in the model, entry or playback. (Ties: done 2026-12-28.)
 - [x] **Overlapping/chord NoteOff timing** — fixed 2026-12-28: events get absolute times and
       are sorted before being written.
+- [ ] **On hold:** scan import through Audiveris, until installing it has been cleared.
 - [ ] Build and run the Android app, fixed 2026-12-28 without the Android workload.
 - [ ] Mid-score tempo markings should change the playback speed.
 - [ ] `ClaudeAIEngine` names an older model; review it against the current API.
@@ -65,7 +66,8 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] **SoundFont (.sf2) playback** — the MIDI/Audio Settings dialog has a picker;
       wire an actual SF2 synth (e.g. via a soft-synth) instead of the GS Wavetable.
 - [ ] Per-staff instrument change reflected live in playback.
-- [ ] Loop region UI (set loop start/end on the sheet; engine already supports it).
+- [ ] Loop region: choose the measures on the sheet. The engine stores the limits but does not obey them yet.
+- [ ] MIDI piano as input for the learning mode and for writing notes.
 - [x] Count-in is now sample-accurate — fixed 2026-09-15:
       `ScoreToMidiConverter.Convert(includeCountIn: true)` bakes a one-bar
       click prefix into the MIDI itself (shifting every other track later by

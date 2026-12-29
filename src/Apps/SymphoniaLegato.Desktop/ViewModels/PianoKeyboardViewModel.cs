@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 using System.Collections.ObjectModel;
 using Avalonia.Threading;
@@ -20,6 +20,16 @@ public sealed class PianoKey
     public bool IsBlack { get; init; }
     public bool IsPressed { get; set; }
     public bool IsHighlighted { get; set; }
+
+    // Learning mode. "Unassigned" means the key is not lit.
+    /// <summary>The hand that should be pressing this key now.</summary>
+    public Hand Lit { get; set; }
+    /// <summary>The hand that presses this key next.</summary>
+    public Hand Next { get; set; }
+    /// <summary>Finger for a lit key, or 0.</summary>
+    public int Finger { get; set; }
+    /// <summary>Pressed, but not what the music asks for.</summary>
+    public bool IsWrong { get; set; }
 }
 
 public sealed partial class PianoKeyboardViewModel : ViewModelBase
@@ -35,6 +45,7 @@ public sealed partial class PianoKeyboardViewModel : ViewModelBase
     {
         _engine = engine;
         _engine.NotePlayed += OnNotePlayed;
+        _engine.PositionChanged += (_, e) => Dispatcher.UIThread.Post(() => Follow(e.Position));
         BuildKeys();
     }
 
@@ -74,6 +85,13 @@ public sealed partial class PianoKeyboardViewModel : ViewModelBase
 
     public async Task PlayKeyAsync(PianoKey key, bool asChord = false)
     {
+        // While learning, keys are for playing, not for editing the sheet.
+        if (IsLearning)
+        {
+            if (WaitForMe) Press(key);
+            else await _engine.PreviewNoteAsync(key.Pitch);
+            return;
+        }
         if (WriteNote?.Invoke(key.Pitch, asChord) != true)
             await _engine.PreviewNoteAsync(key.Pitch);
     }
@@ -89,7 +107,7 @@ public sealed partial class PianoKeyboardViewModel : ViewModelBase
         Dispatcher.UIThread.Post(async () =>
         {
             var key = Keys.FirstOrDefault(k => k.Pitch.MidiNumber == e.Pitch.MidiNumber);
-            if (key is null) return;
+            if (key is null || IsLearning) return; // learning mode has its own lights
             key.IsHighlighted = true;
             KeyStateChanged?.Invoke(this, EventArgs.Empty);
             await Task.Delay(HighlightMs);

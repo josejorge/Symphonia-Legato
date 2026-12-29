@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.2.0
+// Version: 2.3.0
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -108,8 +108,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Pressing a piano key writes the note at the caret, like typing its letter.
         PianoKeyboard.WriteNote = (pitch, asChord) => ScoreEditor?.EnterPitch(pitch, asChord) ?? false;
 
-        // Clicking a note arms "play from here".
-        ScoreEditor.PlaybackStartTickChanged += (_, tick) => PlaybackVm.StartTick = tick;
+        // Clicking a note arms "play from here". A cleared selection also reports 0, but
+        // hides the cursor first; only a real click moves the learning mode.
+        ScoreEditor.PlaybackStartTickChanged += (_, tick) =>
+        {
+            PlaybackVm.StartTick = tick;
+            if (ScoreEditor.PlaybackTick >= 0) PianoKeyboard.JumpTo(tick);
+        };
+
+        PianoKeyboard.ScoreProvider = PlaybackVm.ScoreProvider;
+        PianoKeyboard.StartTick     = () => PlaybackVm.StartTick;
+        PianoKeyboard.ShowPosition  = tick => ScoreEditor.PlaybackTick = tick;
+        PianoKeyboard.StopPlayback  = () => PlaybackVm.StopCommand.ExecuteAsync(null);
 
         // Mixer tweaks write back into the current score's Staff objects directly
         // (see MixerViewModel) rather than through the undo/redo command system —
@@ -368,6 +378,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private void ToggleMixer()         => ShowMixer         = !ShowMixer;
     [RelayCommand]
     private void TogglePianoKeyboard() => ShowPianoKeyboard = !ShowPianoKeyboard;
+
+    [RelayCommand]
+    private void ToggleLearning()
+    {
+        if (PianoKeyboard is not { } piano) return;
+        piano.IsLearning = !piano.IsLearning;
+        if (piano.IsLearning) ShowPianoKeyboard = true; // that is where the lights are
+    }
+
+    [RelayCommand]
+    private void ToggleWaitForMe()
+    {
+        if (PianoKeyboard is not { } piano) return;
+        piano.WaitForMe = !piano.WaitForMe;
+        if (piano.WaitForMe) ShowPianoKeyboard = true;
+    }
     [RelayCommand]
     private void ToggleGitHistory()  => ShowGitHistory  = !ShowGitHistory;
     [RelayCommand]
@@ -468,6 +494,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var editor = NewEditor(score);
         editor.ScoreChanged += OnScoreChanged;
         ScoreEditor?.Initialize(editor);
+        PianoKeyboard?.OnScoreReplaced();
         Title = $"{score.Title} — Symphonia Legato";
         IsDirty = false;
 
@@ -485,6 +512,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         IsDirty = ScoreEditor?.Editor?.IsDirty ?? false;
         Title = $"{ScoreEditor?.Editor?.Score.Title}{(IsDirty ? " •" : "")} — Symphonia Legato";
+        PianoKeyboard?.OnScoreChanged();
     }
 
     public Score? CurrentScore => ScoreEditor?.Editor?.Score;
@@ -506,11 +534,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void OnPlaybackVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(PlaybackViewModel.State) &&
-            PlaybackVm?.State == PlaybackState.Stopped)
+        if (e.PropertyName != nameof(PlaybackViewModel.State)) return;
+        if (PlaybackVm?.State == PlaybackState.Playing) PianoKeyboard?.OnPlaybackStarted();
+        if (PlaybackVm?.State == PlaybackState.Stopped)
         {
             Dispatcher.UIThread.Post(() =>
             {
+                if (PianoKeyboard?.WaitForMe == true) return; // the cursor shows where it waits
+                PianoKeyboard?.OnPlaybackStopped();
                 if (ScoreEditor is not null) ScoreEditor.PlaybackTick = -1;
             });
         }

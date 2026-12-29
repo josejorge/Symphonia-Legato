@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -140,42 +140,8 @@ public sealed class ScoreToMidiConverter
         setup.Add(new ControlChangeEvent((SevenBitNumber)10, (SevenBitNumber)(byte)staff.Pan) { Channel = ch });
 
         var events = new List<(int, bool, ChannelEvent)>();
-        // Notes still sounding, by MIDI number. A tied note prolongs its entry instead of
-        // starting a new one, so the tie is heard as one long note.
-        var sounding = new Dictionary<int, (int Start, int End, int Velocity)>();
-        void Release(Func<int, bool> which)
-        {
-            foreach (int midi in sounding.Keys.Where(which).ToList())
-            {
-                var (from, to, velocity) = sounding[midi];
-                AddNote(events, from, to, midi, velocity);
-                sounding.Remove(midi);
-            }
-        }
-
-        SymphoniaLegato.Core.Models.Note? previous = null;
-        var measures = staff.Measures.GroupBy(m => m.Number).ToDictionary(g => g.Key, g => g.First());
-        foreach (var step in order.Steps)
-        {
-            if (step.IsJump) previous = null; // a tie does not reach across a repeat
-            foreach (var note in measures.GetValueOrDefault(step.MeasureNumber)?.Notes.OrderBy(n => n.TickOffset) ?? Enumerable.Empty<SymphoniaLegato.Core.Models.Note>())
-            {
-                bool tied = previous is { IsTiedTo: true, Pitch: { } before } && note.Pitch is { } now
-                            && before.MidiNumber == now.MidiNumber;
-                previous = note;
-                var pitches = note.Pitch is { } root
-                    ? note.ChordNotes.Prepend(root).Select(p => p.MidiNumber).Where(m => m is >= 0 and <= 127).ToHashSet() : [];
-                Release(midi => !tied || !pitches.Contains(midi));
-
-                int from = start + note.TickOffset, to = from + note.Duration.Ticks;
-                foreach (int midi in pitches)
-                    sounding[midi] = sounding.TryGetValue(midi, out var held)
-                        ? (held.Start, to, held.Velocity)
-                        : (from, to, effectivelyMuted ? 0 : Math.Clamp(note.Velocity, 0, 127));
-            }
-            start += step.Length;
-        }
-        Release(_ => true);
+        foreach (var note in Performance.Of(staff, order))
+            AddNote(events, start + note.Start, start + note.End, note.Midi, effectivelyMuted ? 0 : note.Velocity);
         return ToTrack(setup, events, channel);
     }
 

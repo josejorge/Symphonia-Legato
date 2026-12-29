@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.0.0
+// Version: 3.1.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -114,8 +114,9 @@ public sealed class ScoreCanvas : Control
     private static readonly IBrush NoteBrush       = InkBrush;
     private static readonly IBrush RestBrush       = new SolidColorBrush(Color.FromRgb(30, 30, 30));
     private static readonly IBrush SelectBrush     = new SolidColorBrush(Color.FromArgb(210, 30, 110, 215));
-    private static readonly IBrush RightHandBrush  = new SolidColorBrush(Color.FromRgb(40, 90, 200));
-    private static readonly IBrush LeftHandBrush   = new SolidColorBrush(Color.FromRgb(190, 50, 50));
+    /// <summary>Colours of the two hands, on the sheet and on the piano keys.</summary>
+    public static readonly IBrush RightHandBrush  = new SolidColorBrush(Color.FromRgb(40, 90, 200));
+    public static readonly IBrush LeftHandBrush   = new SolidColorBrush(Color.FromRgb(190, 50, 50));
     private static readonly IBrush DynBrush        = InkBrush;
     private static readonly IBrush TempoBrush      = InkBrush;
     private static readonly IBrush MeasureNumBrush = new SolidColorBrush(Color.FromRgb(120, 120, 120));

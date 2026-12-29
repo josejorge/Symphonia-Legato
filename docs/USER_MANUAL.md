@@ -146,6 +146,20 @@ The virtual keyboard at the bottom of the screen:
 
 ---
 
+### Learning a piece
+
+- **Learn** lights the keys while the sheet plays: **blue** for the right hand, **red** for the left. Pale
+  keys come next. A number is the finger to use, if the score has one. Use the Speed slider to slow down.
+- **Wait for me** stops the clock: the music moves on only when you have pressed all the lit keys. Chords
+  can be pressed one key at a time. A wrong key turns orange. Press Play to go back to normal playback.
+- The list beside the buttons chooses both hands or just one. With one hand, the app plays the other in
+  "Wait for me".
+- Click a note on the sheet first to start from there.
+
+While **Learn** is on, the piano keys do not change your music. Both are also in the **Playback** menu.
+
+---
+
 ## File Formats
 
 ### Saving

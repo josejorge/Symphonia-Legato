@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.5.0
+Version: 1.6.0
 -->
 # Changelog
 
@@ -16,6 +16,20 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [5.1.0] — 2026-12-28
+
+### Added
+- **Learning mode** under the piano keys. **Learn** lights each key for as long as its note lasts while
+  the sheet plays: blue for the right hand, red for the left, paler for the keys that come next, with
+  the finger number if the score has one.
+- **Wait for me**: the music waits until the lit keys are pressed. Practise one hand and the app plays
+  the other. Wrong keys flash orange and are counted. Clicking a note on the sheet continues from there.
+- While learning, piano keys do not write notes, and enough octaves are shown for the whole piece.
+
+### Changed
+- The MIDI converter and the learning mode take their notes from one place, `Performance`.
+- Scan import is on hold in the roadmap until installing Audiveris has been cleared.
 
 ## [5.0.0] — 2026-12-28
 

@@ -102,21 +102,22 @@
 
 The reason this project exists: saving old piano sheets before the paper is lost.
 
+**On hold since 2026-12-28:** installing Audiveris has to be cleared first.
+
 - [ ] Open a scanned or PDF score through a separately installed Audiveris
 - [ ] Photos: straighten, crop and clean up before recognition
 - [ ] Proof-reading view: the original picture beside the recognised music
 - [ ] Keep the original picture with the score
 
-## Phase 8 — Learning mode (Android first)
+## Phase 8 — Learning mode
 
-Shows which piano keys to press while the sheet plays. Playback already reports every note, and the
-desktop piano already flashes the played keys. The Android app has no piano keyboard yet.
+Shows which piano keys to press while the sheet plays.
 
-- [ ] Build and run the Android app on a real device (needed first)
-- [ ] On-screen piano that lights each key for as long as its note lasts, one colour per hand
-- [ ] Show the next keys in a paler colour, and finger numbers where the score has them
-- [ ] Slow down, loop a few measures, practise one hand while the app plays the other
-- [ ] Wait mode: the music waits until the right key is pressed, on screen or on a connected MIDI piano
-- [ ] The same mode on the desktop
+- [x] Keys lit for as long as the note lasts, one colour per hand; next keys paler; finger numbers (5.1.0, desktop)
+- [x] Wait mode, with the app playing the hand that is not practised (5.1.0, desktop)
+- [ ] Press the keys on a connected MIDI piano instead of on the screen
+- [ ] Loop a few measures
+- [ ] Build and run the Android app on a real device (needed before the next item)
+- [ ] The same mode on Android, which has no on-screen piano yet. `Performance` and `PlaybackOrder` are shared already.
 
 Features to take from MuseScore and Audiveris, and their order: [FEATURE_PORTING.md](FEATURE_PORTING.md).
