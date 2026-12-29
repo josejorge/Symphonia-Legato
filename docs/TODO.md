@@ -81,7 +81,7 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] Click-to-scrub the timeline; a visible transport/progress bar.
 
 ## Notation rendering
-- [x] Real music font: Leland, a SMuFL font (5.0.0). Palette buttons still use drawn icons.
+- [x] Real music font: Leland, a SMuFL font (5.0.0), on the buttons too (7.0.0).
 - [ ] Proper beam slanting and cross-staff beaming.
 - [x] Two independent voices on one staff (6.0.0).
 - [ ] MIDI import into two voices.

@@ -5,10 +5,11 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-12-28
 Last edit date: 2026-12-28
-Version: 1.0.0
+Version: 1.1.0
 -->
 <Styles xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:SymphoniaLegato.Desktop.Controls">
 
   <!-- Text without its own colour follows whatever it sits in (window, coloured button...). -->
   <Style Selector=":is(Window)">
@@ -69,6 +70,53 @@ Version: 1.0.0
   </Style>
   <Style Selector=":is(Button).tool:disabled">
     <Setter Property="Opacity" Value="0.4"/>
+  </Style>
+
+  <Style Selector=":is(Button).small">
+    <Setter Property="MinWidth"  Value="24"/>
+    <Setter Property="MinHeight" Value="22"/>
+  </Style>
+
+  <!-- ── Notation on buttons ────────────────────────────────────── -->
+  <Style Selector="controls|NotationTile">
+    <Setter Property="Width"  Value="46"/>
+    <Setter Property="Height" Value="46"/>
+  </Style>
+  <Style Selector="controls|NotationTile.pen">
+    <Setter Property="Width"  Value="26"/>
+    <Setter Property="Height" Value="28"/>
+    <Setter Property="Space"  Value="6.4"/>
+  </Style>
+  <Style Selector=":is(Button).tile">
+    <Setter Property="Width"  Value="54"/>
+    <Setter Property="MinHeight" Value="52"/>
+  </Style>
+  <Style Selector=":is(Button).drawer">
+    <Setter Property="Padding"     Value="10,2"/>
+    <Setter Property="Margin"      Value="2,0"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+  </Style>
+  <Style Selector="FlyoutPresenter.drawer">
+    <Setter Property="Background"   Value="{DynamicResource PanelBackground}"/>
+    <Setter Property="BorderBrush"  Value="{DynamicResource BorderBrush}"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding"      Value="8"/>
+    <Setter Property="MaxWidth"     Value="480"/>
+  </Style>
+
+  <!-- The tools of a clicked note, floating over the sheet. -->
+  <Style Selector="Border.notecard">
+    <Setter Property="Background"      Value="{DynamicResource ToolbarBackground}"/>
+    <Setter Property="BorderBrush"     Value="{DynamicResource AccentColor}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius"    Value="10"/>
+    <Setter Property="Padding"         Value="5,3"/>
+    <Setter Property="BoxShadow"       Value="0 4 14 0 #60000000"/>
+  </Style>
+  <Style Selector="Border.divider">
+    <Setter Property="Width"      Value="1"/>
+    <Setter Property="Margin"     Value="4,5"/>
+    <Setter Property="Background" Value="{DynamicResource BorderBrush}"/>
   </Style>
 
   <!-- Full-size panel buttons: quiet by default, coloured for the main action. -->

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.3.0
+// Version: 3.4.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -430,17 +430,6 @@ public sealed class ScoreCanvas : Control
 
     private const double EndingTextSize = 1.3;
 
-    /// <summary>Font outlines as drawable shapes, shared by all canvases.</summary>
-    private static readonly Dictionary<MusicSymbol, Geometry> SymbolShapes = [];
-
-    private static Geometry ShapeOf(MusicSymbol symbol)
-    {
-        if (!SymbolShapes.TryGetValue(symbol, out var shape))
-            // F1: overlapping parts of an outline are filled, as in fonts and in SVG.
-            SymbolShapes[symbol] = shape = Geometry.Parse("F1 " + LelandGlyphs.Instance.Outline(symbol));
-        return shape;
-    }
-
     private static void DrawStroke(DrawingContext ctx, Stroke s) =>
         ctx.DrawLine(new Pen(InkBrush, Math.Max(MinLineWidth, s.Width)), new Point(s.X1, s.Y1), new Point(s.X2, s.Y2));
 
@@ -461,7 +450,7 @@ public sealed class ScoreCanvas : Control
         }
         double scale = sp / IMusicGlyphs.UnitsPerSpace * symbol.Scale;
         using (ctx.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(symbol.X, symbol.Y)))
-            ctx.DrawGeometry(ink, null, ShapeOf(symbol.Symbol));
+            ctx.DrawGeometry(ink, null, SymbolShapes.Of(symbol.Symbol));
     }
 
     private static void DrawLyrics(DrawingContext ctx, RenderedNoteElement elem, double staffBottom, double sp)

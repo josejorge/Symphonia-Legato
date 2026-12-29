@@ -5,12 +5,14 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.1.3
+Version: 2.0.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SymphoniaLegato.Desktop.ViewModels"
              xmlns:controls="using:SymphoniaLegato.Rendering"
+             xmlns:deskcontrols="using:SymphoniaLegato.Desktop.Controls"
+             xmlns:models="using:SymphoniaLegato.Core.Models"
              x:Class="SymphoniaLegato.Desktop.Views.ScoreEditorView"
              x:DataType="vm:ScoreEditorViewModel"
              Background="{DynamicResource EditorBackground}">
@@ -21,7 +23,8 @@ Version: 1.1.3
                   VerticalScrollBarVisibility="Auto"
                   Background="{DynamicResource EditorBackground}">
 
-      <controls:ScoreCanvas x:Name="ScoreCanvas" HorizontalAlignment="Center"
+      <Panel x:Name="Desk">
+        <controls:ScoreCanvas x:Name="ScoreCanvas" HorizontalAlignment="Center"
                             LayoutResult="{Binding LayoutResult}"
                             Zoom="{Binding Zoom}"
                             SelectedNoteId="{Binding SelectedNoteId, Mode=OneWay}"
@@ -36,6 +39,67 @@ Version: 1.1.3
                             NoteClicked="OnNoteClicked"
                             StaffPositionClicked="OnStaffPositionClicked"
                             PlaybackCursorMoved="OnPlaybackCursorMoved"/>
+
+        <!-- The clicked note's own tools, placed beside it by the code-behind. -->
+        <Canvas>
+          <Border x:Name="NoteCard" Classes="notecard" IsVisible="{Binding ShowNoteCard}">
+            <StackPanel Orientation="Horizontal" Spacing="1">
+                <Button Classes="tool" ToolTip.Tip="Sharp for this note" AutomationProperties.Name="Sharp on this note"
+                        Command="{Binding SetSelectedAccidentalCommand}" CommandParameter="{x:Static models:Accidental.Sharp}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Sharp}"/>
+                </Button>
+                <Button Classes="tool" ToolTip.Tip="Flat for this note" AutomationProperties.Name="Flat on this note"
+                        Command="{Binding SetSelectedAccidentalCommand}" CommandParameter="{x:Static models:Accidental.Flat}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Flat}"/>
+                </Button>
+                <Button Classes="tool" ToolTip.Tip="Natural for this note" AutomationProperties.Name="Natural on this note"
+                        Command="{Binding SetSelectedAccidentalCommand}" CommandParameter="{x:Static models:Accidental.Natural}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Natural}"/>
+                </Button>
+                <Border Classes="divider"/>
+                <Button Classes="tool" ToolTip.Tip="Staccato. Again to remove" AutomationProperties.Name="Staccato on this note"
+                        Command="{Binding SetArticulationCommand}" CommandParameter="{x:Static models:Articulation.Staccato}"
+                        Classes.on="{Binding SelectedArticulation, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:Articulation.Staccato}}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Staccato}"/>
+                </Button>
+                <Button Classes="tool" ToolTip.Tip="Tenuto. Again to remove" AutomationProperties.Name="Tenuto on this note"
+                        Command="{Binding SetArticulationCommand}" CommandParameter="{x:Static models:Articulation.Tenuto}"
+                        Classes.on="{Binding SelectedArticulation, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:Articulation.Tenuto}}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Tenuto}"/>
+                </Button>
+                <Button Classes="tool" ToolTip.Tip="Accent. Again to remove" AutomationProperties.Name="Accent on this note"
+                        Command="{Binding SetArticulationCommand}" CommandParameter="{x:Static models:Articulation.Accent}"
+                        Classes.on="{Binding SelectedArticulation, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:Articulation.Accent}}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Accent}"/>
+                </Button>
+                <Button Classes="tool" ToolTip.Tip="Marcato. Again to remove" AutomationProperties.Name="Marcato on this note"
+                        Command="{Binding SetArticulationCommand}" CommandParameter="{x:Static models:Articulation.Marcato}"
+                        Classes.on="{Binding SelectedArticulation, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:Articulation.Marcato}}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Marcato}"/>
+                </Button>
+                <Button Classes="tool" ToolTip.Tip="Fermata. Again to remove" AutomationProperties.Name="Fermata on this note"
+                        Command="{Binding SetArticulationCommand}" CommandParameter="{x:Static models:Articulation.Fermata}"
+                        Classes.on="{Binding SelectedArticulation, Converter={StaticResource EnumEquals}, ConverterParameter={x:Static models:Articulation.Fermata}}">
+                  <deskcontrols:NotationTile Classes="pen" Picture="{x:Static deskcontrols:TilePictures.Fermata}"/>
+                </Button>
+                <Border Classes="divider"/>
+                <Button Classes="tool" ToolTip.Tip="Tie to the next note of the same pitch (T)" AutomationProperties.Name="Tie from this note"
+                        Command="{Binding ToggleTieCommand}">
+                  <deskcontrols:SymbolIcon Symbol="Tie"/>
+                </Button>
+                <Button Classes="tool" ToolTip.Tip="Slur (S): then click the note where it ends" AutomationProperties.Name="Slur from this note"
+                        Command="{Binding ToggleSlurCommand}">
+                  <deskcontrols:SymbolIcon Symbol="Slur"/>
+                </Button>
+                <Border Classes="divider"/>
+                <Button Classes="tool" ToolTip.Tip="Delete this note (Delete)" AutomationProperties.Name="Delete this note"
+                        Command="{Binding DeleteSelectedNoteCommand}">
+                  <deskcontrols:SymbolIcon Symbol="Delete"/>
+                </Button>
+            </StackPanel>
+          </Border>
+        </Canvas>
+      </Panel>
     </ScrollViewer>
   </Grid>
 </UserControl>

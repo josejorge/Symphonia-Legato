@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 2.3.0
+Version: 2.4.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -263,19 +263,6 @@ Version: 2.3.0
         </Border>
         <Border Classes="group">
           <StackPanel Orientation="Horizontal" Spacing="2">
-          <Button Classes="tool" ToolTip.Tip="Zoom out (Ctrl+-)" AutomationProperties.Name="Zoom out" Command="{Binding ZoomOutCommand}">
-            <controls:SymbolIcon Symbol="Minus"/>
-          </Button>
-            <TextBlock Text="{Binding Zoom, StringFormat='{}{0:P0}'}" FontSize="12"
-                       VerticalAlignment="Center" Width="46" TextAlignment="Center"
-                       AutomationProperties.Name="Current zoom level"/>
-          <Button Classes="tool" ToolTip.Tip="Zoom in (Ctrl+=)" AutomationProperties.Name="Zoom in" Command="{Binding ZoomInCommand}">
-            <controls:SymbolIcon Symbol="Plus"/>
-          </Button>
-          </StackPanel>
-        </Border>
-        <Border Classes="group">
-          <StackPanel Orientation="Horizontal" Spacing="2">
           <ToggleButton Classes="tool" ToolTip.Tip="Piano keyboard" AutomationProperties.Name="Toggle piano keyboard" IsChecked="{Binding ShowPianoKeyboard}">
             <controls:SymbolIcon Symbol="Piano"/>
           </ToggleButton>
@@ -299,34 +286,32 @@ Version: 2.3.0
       </WrapPanel>
     </Border>
 
-    <!-- Note palette: everything that can be put on the sheet -->
-    <Border DockPanel.Dock="Top"
-            Background="{DynamicResource PanelBackground}"
-            BorderThickness="0,0,0,1"
-            BorderBrush="{DynamicResource BorderBrush}">
-      <views:NoteInputToolbarView DataContext="{Binding ScoreEditor}"/>
-    </Border>
-
-    <!-- Status bar -->
+    <!-- Status bar: messages on the left, position and zoom on the right -->
     <Border DockPanel.Dock="Bottom"
             Background="{DynamicResource StatusBarBackground}"
-            Height="24" Padding="8,0">
+            BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}"
+            Height="28" Padding="10,0,4,0">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0" Text="{Binding StatusMessage}"
-                   VerticalAlignment="Center"
-                   Foreground="White"
-                   FontSize="11"
-                   AutomationProperties.LiveSetting="Polite"/>
-        <TextBlock Grid.Column="1"
-                   Text="{Binding ScoreEditor.SelectedMeasure, StringFormat='Measure: {0}'}"
-                   VerticalAlignment="Center"
-                   Foreground="White"
-                   FontSize="11" Opacity="0.8"/>
+        <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" FontSize="12"
+                   TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="16,0,0,0">
+          <TextBlock Classes="caption" Text="{Binding ScoreEditor.SelectedMeasure, StringFormat='Measure {0}'}"
+                     VerticalAlignment="Center" Margin="0,0,14,0"/>
+          <Button Classes="tool small" ToolTip.Tip="Zoom out (Ctrl+-)" AutomationProperties.Name="Zoom out" Command="{Binding ZoomOutCommand}">
+            <controls:SymbolIcon Symbol="Minus" Width="14" Height="14"/>
+          </Button>
+          <TextBlock Text="{Binding Zoom, StringFormat='{}{0:P0}'}" FontSize="12"
+                     VerticalAlignment="Center" Width="46" TextAlignment="Center"
+                     AutomationProperties.Name="Current zoom level"/>
+          <Button Classes="tool small" ToolTip.Tip="Zoom in (Ctrl+=)" AutomationProperties.Name="Zoom in" Command="{Binding ZoomInCommand}">
+            <controls:SymbolIcon Symbol="Plus" Width="14" Height="14"/>
+          </Button>
+        </StackPanel>
       </Grid>
     </Border>
 
     <!-- Main content -->
-    <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto">
+    <Grid RowDefinitions="*,Auto,Auto" ColumnDefinitions="*,Auto">
 
       <views:ScoreEditorView DataContext="{Binding ScoreEditor}"/>
 
@@ -353,13 +338,21 @@ Version: 2.3.0
         </DockPanel>
       </Border>
 
-      <!-- Piano keyboard -->
+      <!-- Pen tray: what the next note will be, right above the keys that write it -->
       <Border Grid.Row="1" Grid.ColumnSpan="2"
+              Background="{DynamicResource ToolbarBackground}"
+              BorderThickness="0,1,0,0"
+              BorderBrush="{DynamicResource BorderBrush}">
+        <views:PenTrayView DataContext="{Binding ScoreEditor}"/>
+      </Border>
+
+      <!-- Piano keyboard, with the strip of felt real pianos have behind the keys -->
+      <Border Grid.Row="2" Grid.ColumnSpan="2"
               IsVisible="{Binding ShowPianoKeyboard}"
               Background="{DynamicResource PanelBackground}"
-              BorderThickness="0,1,0,0"
-              BorderBrush="{DynamicResource BorderBrush}"
-              Height="138">
+              BorderThickness="0,4,0,0"
+              BorderBrush="{DynamicResource FeltColor}"
+              Height="141">
         <views:PianoKeyboardView DataContext="{Binding PianoKeyboard}"/>
       </Border>
     </Grid>

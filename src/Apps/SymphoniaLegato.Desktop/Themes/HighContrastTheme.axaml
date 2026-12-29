@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-02
 Last edit date: 2026-12-28
-Version: 1.1.0
+Version: 1.1.1
 -->
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -19,7 +19,7 @@ Version: 1.1.0
       <SolidColorBrush x:Key="PanelBackground"     Color="#0A0A0A"/>
       <SolidColorBrush x:Key="ToolbarBackground"   Color="#000000"/>
       <SolidColorBrush x:Key="MenuBackground"      Color="#000000"/>
-      <SolidColorBrush x:Key="StatusBarBackground" Color="#005ABB"/>
+      <SolidColorBrush x:Key="StatusBarBackground" Color="#000000"/>
       <SolidColorBrush x:Key="CardBackground"      Color="#1A1A1A"/>
 
       <SolidColorBrush x:Key="ForegroundColor"     Color="#FFFFFF"/>
@@ -29,6 +29,7 @@ Version: 1.1.0
       <SolidColorBrush x:Key="AccentHoverColor"    Color="#FFFF88"/>
       <SolidColorBrush x:Key="BorderBrush"         Color="#FFFFFF"/>
       <SolidColorBrush x:Key="SelectionColor"      Color="#005ABB"/>
+      <SolidColorBrush x:Key="FeltColor"           Color="#FFFF00"/>
 
     </Style.Resources>
   </Style>

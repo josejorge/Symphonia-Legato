@@ -301,3 +301,8 @@ Root cause: `MenuItem.Styles` with `Selector="MenuItem"` styles the item that ho
 got `OpenRecentCommand` with the window's view model as its parameter. The menu test only looked at the items and
 never opened a menu. Fix: select `MenuItem#RecentFilesMenu > MenuItem`; `MenuUiTests` opens every menu.
 File: `Views/MainWindow.axaml`.
+
+[Internal] **Ending tiles showed an empty staff** — Symptom: the "1." and "2." buttons had no bracket. Root cause: the
+size of a picture was taken from its symbols and strokes without the staff, so a bracket high above the staff was drawn
+outside the button; tests that only click the button passed. Fix: `TilePicture.Bounds` includes the staff's height, and
+`EveryPicture_FitsItsTile` checks all pictures. File: `Controls/NotationTile.cs`.

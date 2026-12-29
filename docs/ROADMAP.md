@@ -94,7 +94,8 @@
 - [x] Select several notes on a staff; cut, copy and paste (4.2.0)
 - [ ] Copy both staves at once
 - [x] Music font; repeat signs, endings and bar lines, obeyed by playback (5.0.0)
-- [ ] Tempo words from the palette
+- [x] Own look: pen tray above the keys, notation drawers, note card, ebony and brass colours (7.0.0)
+- [ ] Tempo words from the Expression drawer
 - [x] Tuplets: entry, drawing, playback and files (5.2.0)
 - [ ] Autosave and crash recovery
 

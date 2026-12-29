@@ -5,7 +5,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 2.1.2
+// Version: 2.1.3
 
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -410,7 +410,7 @@ public sealed partial class MainWindow : Window
             Key.End   => Run(() => editor.SelectEdge(last: true)),
 
             Key.Space  => Run(vm.PlaybackVm?.PlayPauseCommand),
-            Key.Escape => editor.CancelSlur() || Run(vm.PlaybackVm?.StopCommand),
+            Key.Escape => editor.CancelSlur() || editor.CloseNoteCard() || Run(vm.PlaybackVm?.StopCommand),
             Key.L      => Run(vm.PlaybackVm?.ToggleLoopCommand),
             Key.F1     => Run(vm.ShowManualCommand),
             _ => false

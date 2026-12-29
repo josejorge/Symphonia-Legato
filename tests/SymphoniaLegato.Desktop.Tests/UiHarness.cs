@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.1
+// Version: 1.1.0
 
 using Avalonia;
 using Avalonia.Automation;
@@ -112,6 +112,34 @@ public sealed class UiHarness : IDisposable
     public T ByTip<T>(string startsWith) where T : Control =>
         Window.GetVisualDescendants().OfType<T>()
             .First(c => (ToolTip.GetTip(c) as string)?.StartsWith(startsWith) == true);
+
+    /// <summary>Opens a drawer of the pen tray and returns its tiles by name.</summary>
+    public Dictionary<string, Button> OpenDrawer(string name)
+    {
+        var button = ByName<Button>($"{name} drawer");
+        if (!button.Flyout!.IsOpen) Click(button);
+        Pump();
+        return ((Control)((Flyout)button.Flyout).Content!).GetVisualDescendants().OfType<Button>()
+            .Where(b => b.Classes.Contains("tile")).ToDictionary(b => AutomationProperties.GetName(b)!);
+    }
+
+    /// <summary>Clicks a tile where it is on screen; the drawer may be a window of its own.</summary>
+    public void ClickTile(Button tile)
+    {
+        var root = (TopLevel)tile.GetVisualRoot()!;
+        var point = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), root)!.Value;
+        root.MouseDown(point, MouseButton.Left);
+        root.MouseUp(point, MouseButton.Left);
+        Pump();
+    }
+
+    /// <summary>Picks one mark from a drawer and closes the drawer again.</summary>
+    public void PickMark(string drawer, string mark)
+    {
+        ClickTile(OpenDrawer(drawer)[mark]);
+        ByName<Button>($"{drawer} drawer").Flyout!.Hide();
+        Pump();
+    }
 
     /// <summary>Looks up where a staff position in a measure is on screen.</summary>
     public Point StaffPoint(int staffIndex, int measure, int staffPosition, double fraction = 0.5)

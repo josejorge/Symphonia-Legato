@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.0.1
+Version: 1.1.0
 -->
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -24,7 +24,13 @@ Version: 1.0.1
   </Application.DataTemplates>
 
   <Application.Styles>
-    <FluentTheme />
+    <!-- Sliders, check boxes and focus marks take the same accent as the rest. -->
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark"  Accent="#D3A94F"/>
+        <ColorPaletteResources x:Key="Light" Accent="#7D5A14"/>
+      </FluentTheme.Palettes>
+    </FluentTheme>
     <StyleInclude Source="avares://SymphoniaLegato.Desktop/Themes/SymphoniaTheme.axaml"/>
     <StyleInclude Source="avares://SymphoniaLegato.Desktop/Themes/Controls.axaml"/>
   </Application.Styles>

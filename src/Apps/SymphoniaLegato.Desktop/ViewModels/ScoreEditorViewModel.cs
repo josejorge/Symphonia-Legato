@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 4.0.0
+// Version: 4.1.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -318,7 +318,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     partial void OnInputModeChanged(bool value)
     {
         if (value) ActiveTuplet = 0; // it was showing the selected note's tuplet
-        Report(value ? "Note entry mode" : "Selection mode: the palette now changes the selected note — press N to enter notes again");
+        Report(value ? "Note entry mode" : "Selection mode: the pen tray now changes the selected note — press N to enter notes again");
     }
 
     /// <summary>While entering notes: arms an accidental for the next one (choosing it again
@@ -331,6 +331,11 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             AccidentalOverride = AccidentalOverride == acc ? null : acc;
             return;
         }
+        ChangeAccidental(acc);
+    }
+
+    private void ChangeAccidental(Accidental acc)
+    {
         if (Editor is null || FindSelected() is not { } sel || sel.Note.Pitch is not { } pitch)
         {
             Report("Select a note first");

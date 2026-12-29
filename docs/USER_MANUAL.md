@@ -15,7 +15,7 @@ playback cursor sweep the sheet.
 
 ## Note Entry
 
-1. Select a **note length** in the palette at the top: whole, half, quarter, eighth, 16th, 32nd.
+1. Select a **note length** in the pen tray, the row of buttons right above the piano keys: whole, half, quarter, eighth, 16th, 32nd.
 2. Optionally enable the **dot** button (·) for dotted notes.
 3. Click on a **staff position** to enter the note at that pitch — you'll **hear the
    note** as you enter it.
@@ -24,10 +24,25 @@ playback cursor sweep the sheet.
 The **highlighted measure** is where notes typed on the keyboard or played on the piano keys go.
 Click a note to continue after it, or use Alt+Up / Alt+Down to change staff.
 
+### Tools beside a note
+
+Click a note that is already written and a small **card** opens beside it: sharp, flat, natural, staccato, tenuto,
+accent, marcato, fermata, tie, slur and delete. They act on that note at once. A lit button is a mark the note has;
+click it again to remove it. The card closes when you go on writing, click elsewhere or press Escape.
+
+### Drawers: marks, clefs, keys, times, repeats
+
+Three buttons in the pen tray open a drawer in which every mark is shown as it looks on paper. A drawer stays open
+until you click outside it, so you can pick several marks.
+
+- **Expression**: touch and ornaments for the selected note, loudness (*ppp* to *fff*, *sfz*), crescendo and diminuendo.
+- **Signs**: clef, key and time signature from the current measure on.
+- **Repeats**: repeat signs, first and second endings, and bar lines.
+
 ### Triplets and other groups
 
 1. Choose the length of the group's notes, e.g. eighth.
-2. Press the **3** button in the palette, or Ctrl+3.
+2. Press the **3** button in the pen tray, or Ctrl+3.
 3. Enter the notes. The first one creates the whole triplet with rests, and the next two replace the rests.
 4. Further notes start new triplets. Press **3** or Ctrl+3 again to go back to normal notes.
 
@@ -45,7 +60,7 @@ Groups of 2 and 4 fill the time of three notes, for music in 6/8 and similar.
 Use a second voice when one hand plays two things at once, such as a melody over long held notes.
 
 1. Enter the upper line as usual. It is voice **1**.
-2. Click a note in the measure where the lower line begins, then press **2** under "Voice" in the palette, or Alt+2.
+2. Click a note in the measure where the lower line begins, then press **2** beside "Voice" in the pen tray, or Alt+2.
 3. Enter the lower line. It starts at the beginning of the measure and has its own rhythm.
    To begin later, click below the note of voice 1 where it should start, or enter rests first.
 4. Press **1** or Alt+1 to go back to the upper line.
@@ -58,7 +73,7 @@ Use a second voice when one hand plays two things at once, such as a melody over
 ### Changing the length of a note
 
 Click the note, then press **Q** (half as long) or **W** (twice as long), or use the Edit menu.
-In selection mode (N), choosing a length or the dot in the palette also changes the selected note.
+In selection mode (N), choosing a length or the dot in the pen tray also changes the selected note.
 
 The other notes stay on their beat: a shorter note leaves a rest, a longer one replaces what follows.
 A length that would cross the bar line is refused.

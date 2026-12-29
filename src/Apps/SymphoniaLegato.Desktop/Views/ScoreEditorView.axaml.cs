@@ -4,9 +4,10 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.3.1
+// Version: 1.4.0
 
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using SymphoniaLegato.Rendering;
@@ -45,6 +46,8 @@ public sealed partial class ScoreEditorView : UserControl
     /// <summary>Keeps the selected note visible when navigating or typing.</summary>
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ScoreEditorViewModel.ShowNoteCard) && _vm is { ShowNoteCard: true })
+            Dispatcher.UIThread.Post(PlaceNoteCard, DispatcherPriority.Background);
         if (e.PropertyName != nameof(ScoreEditorViewModel.SelectedNoteId)) return;
         // After layout, so a page that was just added already counts.
         Dispatcher.UIThread.Post(() =>
@@ -58,7 +61,29 @@ public sealed partial class ScoreEditorView : UserControl
     {
         if (DataContext is not ScoreEditorViewModel vm) return;
         if (e.Extend) vm.ExtendSelectionTo(e.StaffId, e.MeasureNumber, e.NoteId);
-        else vm.ClickNote(e.StaffId, e.MeasureNumber, e.NoteId);
+        else
+        {
+            vm.ClickNote(e.StaffId, e.MeasureNumber, e.NoteId);
+            vm.OpenNoteCard();
+        }
+    }
+
+    /// <summary>Distance between the note and its card: room for the stem and a mark.</summary>
+    private const double CardDistance = 46;
+
+    /// <summary>Puts the card above the note, or below it when there is no room in view.</summary>
+    private void PlaceNoteCard()
+    {
+        if (_vm is not { ShowNoteCard: true, SelectedNoteId: { } id } || ScoreCanvas.GetNoteBounds(id) is not { } bounds
+            || ScoreCanvas.TranslatePoint(bounds.Center, Desk) is not { } note) return;
+        NoteCard.Measure(Size.Infinity);
+        var card = NoteCard.DesiredSize;
+        double distance = CardDistance * _vm.Zoom;
+        double y = note.Y - distance - card.Height;
+        if (y < Scroller.Offset.Y) y = note.Y + distance;
+        double right = Scroller.Offset.X + Scroller.Viewport.Width - card.Width;
+        Canvas.SetLeft(NoteCard, Math.Clamp(note.X - card.Width / 2, Scroller.Offset.X, Math.Max(Scroller.Offset.X, right)));
+        Canvas.SetTop(NoteCard, y);
     }
 
     private void OnStaffPositionClicked(object? sender, StaffPositionClickedEventArgs e)

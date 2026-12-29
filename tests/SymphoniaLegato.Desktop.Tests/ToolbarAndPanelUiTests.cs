@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -169,9 +169,9 @@ public sealed class ToolbarAndPanelUiTests
         ui.Click(ui.ByName<ToggleButton>("Toggle note entry mode"));
         ui.Click(ui.ByName<Button>("Force sharp accidental"));
         ui.Names(ui.Treble).Should().Be("C#4");
-        ui.Click(ui.ByName<Button>("Staccato"));
+        ui.PickMark("Expression", "Staccato");
         ui.Treble.Measures[0].Notes[0].Articulation.Should().Be(Articulation.Staccato);
-        ui.Click(ui.ByName<Button>("Crescendo"));
+        ui.PickMark("Expression", "Crescendo");
         ui.Treble.Measures[0].Hairpins.Should().ContainSingle();
     }
 
@@ -185,7 +185,7 @@ public sealed class ToolbarAndPanelUiTests
         ui.Pump();
         var tools = ui.Window.GetVisualDescendants().OfType<Button>()
             .Where(b => b.Classes.Contains("tool") && b.IsEffectivelyVisible).ToList();
-        tools.Should().HaveCountGreaterThan(50);
+        tools.Should().HaveCountGreaterThan(40);
         foreach (var tool in tools)
         {
             var topLeft = tool.TranslatePoint(default, ui.Window)!.Value;
@@ -272,7 +272,7 @@ public sealed class ToolbarAndPanelUiTests
             foreach (var button in active)
             {
                 var back = ((ISolidColorBrush)button.Background!).Color;
-                var icon = button.GetVisualDescendants().OfType<SymbolIcon>().First();
+                var icon = button.GetVisualDescendants().OfType<Control>().First(c => c is SymbolIcon or NotationTile);
                 var fore = ((ISolidColorBrush)TextElement.GetForeground(icon)!).Color;
                 Contrast(fore, back).Should().BeGreaterThan(3, $"{theme}: {fore} on {back}");
             }

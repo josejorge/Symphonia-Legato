@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -31,11 +31,11 @@ public sealed class RepeatsUiTests
     {
         using var ui = new UiHarness();
         GoTo(ui, 2);
-        ui.Click(ui.ByName<Button>("Start repeat"));
+        ui.PickMark("Repeats", "Start repeat");
         GoTo(ui, 3);
-        ui.Click(ui.ByName<Button>("First ending"));
+        ui.PickMark("Repeats", "First ending");
         GoTo(ui, 4);
-        ui.Click(ui.ByName<Button>("Second ending"));
+        ui.PickMark("Repeats", "Second ending");
 
         foreach (var staff in new[] { ui.Treble, ui.Bass })
         {
@@ -47,7 +47,7 @@ public sealed class RepeatsUiTests
         string.Join(" ", PlaybackOrder.Of(ui.Score).Steps.Take(6).Select(s => s.MeasureNumber)).Should().Be("1 2 3 2 4");
         ui.Screenshot("repeats");
 
-        ui.Click(ui.ByName<Button>("Second ending")); // pressing again takes it away
+        ui.PickMark("Repeats", "Second ending"); // pressing again takes it away
         ui.Treble.GetMeasure(4)!.Endings.Should().BeEmpty();
         for (int i = 0; i < 4; i++) ui.Press(PhysicalKey.Z, Ctrl);
         ui.Treble.Measures.Should().OnlyContain(m => m.Endings.Count == 0 && m.StartBarline == BarlineType.Single);
@@ -102,7 +102,7 @@ public sealed class RepeatsUiTests
         using var ui = new UiHarness();
         ui.Press(PhysicalKey.C);
         GoTo(ui, 1);
-        ui.Click(ui.ByName<Button>("End repeat"));
+        ui.PickMark("Repeats", "End repeat");
         double measureSeconds = 4 * 60.0 / ui.Score.InitialTempo;
 
         ui.Engine.RaisePosition(TimeSpan.FromSeconds(measureSeconds * 1.5)); // the second time through measure 1

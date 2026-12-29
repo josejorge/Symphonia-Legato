@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-09-15
 Last edit date: 2026-12-28
-Version: 1.1.0
+Version: 1.2.0
 -->
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -14,21 +14,22 @@ Version: 1.1.0
   <Style>
     <Style.Resources>
 
-      <SolidColorBrush x:Key="SurfaceBackground"   Color="#F3F3F3"/>
-      <SolidColorBrush x:Key="EditorBackground"    Color="#FAFAFA"/>
-      <SolidColorBrush x:Key="PanelBackground"     Color="#ECECEC"/>
-      <SolidColorBrush x:Key="ToolbarBackground"   Color="#E4E4E4"/>
-      <SolidColorBrush x:Key="MenuBackground"      Color="#F0F0F0"/>
-      <SolidColorBrush x:Key="StatusBarBackground" Color="#0064B4"/>
-      <SolidColorBrush x:Key="CardBackground"      Color="#DCDCDC"/>
+      <SolidColorBrush x:Key="SurfaceBackground"   Color="#F3F1EC"/>
+      <SolidColorBrush x:Key="EditorBackground"    Color="#E3DFD7"/>
+      <SolidColorBrush x:Key="PanelBackground"     Color="#F3F1EC"/>
+      <SolidColorBrush x:Key="ToolbarBackground"   Color="#FAF9F6"/>
+      <SolidColorBrush x:Key="MenuBackground"      Color="#FAF9F6"/>
+      <SolidColorBrush x:Key="StatusBarBackground" Color="#F3F1EC"/>
+      <SolidColorBrush x:Key="CardBackground"      Color="#E6E2DA"/>
 
-      <SolidColorBrush x:Key="ForegroundColor"     Color="#1E1E1E"/>
-      <SolidColorBrush x:Key="ForegroundDimColor"  Color="#5A5A5A"/>
-      <SolidColorBrush x:Key="AccentColor"         Color="#0064B4"/>
+      <SolidColorBrush x:Key="ForegroundColor"     Color="#24211E"/>
+      <SolidColorBrush x:Key="ForegroundDimColor"  Color="#625B51"/>
+      <SolidColorBrush x:Key="AccentColor"         Color="#7D5A14"/>
       <SolidColorBrush x:Key="AccentForeground"  Color="#FFFFFF"/>
-      <SolidColorBrush x:Key="AccentHoverColor"    Color="#1A78CC"/>
-      <SolidColorBrush x:Key="BorderBrush"         Color="#C8C8C8"/>
-      <SolidColorBrush x:Key="SelectionColor"      Color="#CDE3F7"/>
+      <SolidColorBrush x:Key="AccentHoverColor"    Color="#94701F"/>
+      <SolidColorBrush x:Key="BorderBrush"         Color="#CFC9BE"/>
+      <SolidColorBrush x:Key="SelectionColor"      Color="#EBDCB6"/>
+      <SolidColorBrush x:Key="FeltColor"           Color="#9B2B3C"/>
 
     </Style.Resources>
   </Style>

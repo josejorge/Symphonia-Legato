@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.10.0
+Version: 1.11.0
 -->
 # Changelog
 
@@ -16,6 +16,20 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [7.0.0] — 2026-12-28
+
+### Added
+- **Pen tray**: note lengths, voices, accidentals, ties and slurs sit in one row right above the piano keys.
+- **Drawers** in the pen tray, *Expression*, *Signs* and *Repeats*, show every mark as it looks on paper and stay open
+  while you pick several. New in them: staccatissimo, trill, mordent, turn, *ppp*, *fff* and *sfz*.
+- **Note card**: clicking a written note opens its own tools beside it. Escape or going on writing closes it.
+
+### Changed
+- New colours, ebony, ivory and brass, with a strip of red felt above the keys. The old blue accent looked the same as
+  the blue of the right hand's notes.
+- The buttons for notes, rests, accidentals and marks are drawn with the sheet's own music font.
+- The two crowded rows of small buttons at the top are gone. Zoom moved to the status bar, which is no longer bright blue.
 
 ## [6.0.0] — 2026-12-28
 
