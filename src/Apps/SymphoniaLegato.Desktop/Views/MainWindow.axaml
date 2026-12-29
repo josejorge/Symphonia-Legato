@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 2.2.0
+Version: 2.3.0
 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -37,11 +37,13 @@ Version: 2.2.0
         <MenuItem Header="_New Score"    Command="{Binding NewScoreCommand}"   InputGesture="Ctrl+N"/>
         <MenuItem Header="Load _Demo Score" Command="{Binding LoadDemoScoreCommand}"/>
         <MenuItem Header="_Open..."      Command="{Binding OpenCommand}"       InputGesture="Ctrl+O"/>
-        <MenuItem Header="Recent _Files" ItemsSource="{Binding RecentFiles}"
+        <MenuItem x:Name="RecentFilesMenu" Header="Recent _Files" ItemsSource="{Binding RecentFiles}"
                   IsEnabled="{Binding RecentFiles.Count}"
                   AutomationProperties.Name="Recent files">
           <MenuItem.Styles>
-            <Style Selector="MenuItem">
+            <!-- Only the entries inside. A plain "MenuItem" also matches the parent item, which
+                 then gets a command with the wrong parameter, and opening File crashes. -->
+            <Style Selector="MenuItem#RecentFilesMenu > MenuItem">
               <Setter Property="Header" Value="{Binding}"/>
               <Setter Property="Command" Value="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenRecentCommand}"/>
               <Setter Property="CommandParameter" Value="{Binding}"/>

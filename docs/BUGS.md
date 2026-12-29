@@ -295,3 +295,9 @@ note ends. File: `Duration.cs`, `Measure.cs`.
 window and the `.exe` have the right one. Root cause: Windows caches icons per file path, and can keep a blank one
 for a folder it first saw too early; the same program in another folder shows the right icon at once.
 Workaround: close and reopen the program, start it from another folder, or restart Windows Explorer. File: none.
+
+[Internal] **Opening the File menu crashed the program** — Symptom: `ArgumentException` from `RelayCommand`, program gone.
+Root cause: `MenuItem.Styles` with `Selector="MenuItem"` styles the item that holds the styles too, so "Recent Files"
+got `OpenRecentCommand` with the window's view model as its parameter. The menu test only looked at the items and
+never opened a menu. Fix: select `MenuItem#RecentFilesMenu > MenuItem`; `MenuUiTests` opens every menu.
+File: `Views/MainWindow.axaml`.

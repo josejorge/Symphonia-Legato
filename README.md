@@ -4,7 +4,7 @@
 
 Created by **Jose Jorge Hernandez**
 
-**Version:** 5.2.0
+**Version:** 5.3.0
 
 Symphonia Legato is a cross-platform, piano-first music notation editor inspired by the classic Encore application. Built with C# (.NET 9), Avalonia UI, and a clean MVVM architecture — lightweight, fast, and fully git-friendly.
 
@@ -56,7 +56,7 @@ Symphonia Legato is a cross-platform, piano-first music notation editor inspired
 | PDF | QuestPDF 2024 |
 | Format | MusicXML 4.0 |
 | Version Control | LibGit2Sharp |
-| Testing | xUnit + FluentAssertions (301 tests) |
+| Testing | xUnit + FluentAssertions (305 tests) |
 
 ---
 
@@ -140,7 +140,7 @@ See [docs/ANDROID.md](docs/ANDROID.md) for full Android setup and deployment gui
 ### Run Tests
 
 ```powershell
-dotnet test SymphoniaLegato.sln   # 301 tests, all passing
+dotnet test SymphoniaLegato.sln   # 305 tests, all passing
 ```
 
 ---

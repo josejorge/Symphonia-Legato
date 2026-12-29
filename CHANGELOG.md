@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.7.0
+Version: 1.8.0
 -->
 # Changelog
 
@@ -16,6 +16,15 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [5.3.0] — 2026-12-28
+
+### Fixed
+- **Opening the File menu crashed the program**, and unsaved music was lost with it. The style for the entries of
+  "Recent Files" also applied to that item itself.
+
+### Added
+- Tests that open every menu, submenu and toolbar drop-down with real clicks.
 
 ## [5.2.0] — 2026-12-28
 
