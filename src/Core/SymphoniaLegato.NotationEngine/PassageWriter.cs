@@ -4,14 +4,14 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using SymphoniaLegato.Core.Models;
 
 namespace SymphoniaLegato.NotationEngine;
 
 /// <summary>
-/// Writes a run of notes over a staff from a given beat. Notes outside the written stretch
+/// Writes a run of notes over one voice of a staff from a given beat. Notes outside the written stretch
 /// keep their beat: whatever it covers is replaced, and a note it only half covers leaves a
 /// rest behind. Notes crossing a bar line are split and tied. A tuplet cannot be split: one that
 /// is partly covered goes altogether, and one that would cross a bar line stops the writing
@@ -36,13 +36,15 @@ internal sealed class PassageWriter
     public bool SplitsTuplet { get; private set; }
 
     private readonly Staff _staff;
-    private Measure _target = null!; // scratch copy of the measure being written
+    private readonly int _voice;
+    private Measure _target = null!; // scratch copy of the voice being written
     private int _number;
 
-    public PassageWriter(Staff staff, int measureNumber, int tick, IReadOnlyList<Note> notes)
+    public PassageWriter(Staff staff, int voice, int measureNumber, int tick, IReadOnlyList<Note> notes)
     {
-        _staff = staff;
-        SplitsTuplet = staff.GetMeasure(measureNumber) is { } first && StartsInsideTuplet(first, tick);
+        (_staff, _voice) = (staff, voice);
+        foreach (var note in notes) note.Voice = voice;
+        SplitsTuplet = staff.GetMeasure(measureNumber) is { } first && StartsInsideTuplet(first.In(voice), tick);
         if (SplitsTuplet) return;
         Begin(measureNumber, tick);
         for (int i = 0; i < notes.Count && !SplitsTuplet; i++)
@@ -55,14 +57,13 @@ internal sealed class PassageWriter
         if (!SplitsTuplet) Finish();
     }
 
-    private static bool StartsInsideTuplet(Measure measure, int tick) =>
-        measure.Notes.Any(n => n.TupletGroup is not null && n.TickOffset < tick)
-        && measure.Notes.Find(n => n.TickOffset >= tick)?.TupletGroup is { } group
-        && measure.TupletOf(group)[0].TickOffset < tick;
+    private static bool StartsInsideTuplet(List<Note> notes, int tick) =>
+        notes.Find(n => n.TickOffset >= tick)?.TupletGroup is { } group
+        && notes.Find(n => n.TupletGroup == group)!.TickOffset < tick;
 
     private void WriteTuplet(List<Note> tuplet)
     {
-        if (_target.IsFull)
+        if (_target.RemainingIn(_voice) <= 0)
         {
             Finish();
             Begin(_number + 1, 0);
@@ -73,7 +74,7 @@ internal sealed class PassageWriter
             MeasureOf[note.Id] = _number;
             Written.Add(note.Id);
         }
-        SplitsTuplet = _target.RemainingTicks < 0;
+        SplitsTuplet = _target.RemainingIn(_voice) < 0;
     }
 
     private void Begin(int number, int tick)
@@ -82,9 +83,9 @@ internal sealed class PassageWriter
         var source = _staff.GetMeasure(number);
         // Past the end of the score the last meter carries on.
         _target = new Measure { TimeSignature = (source ?? _staff.Measures.MaxBy(m => m.Number))?.TimeSignature ?? TimeSignature.Common };
-        foreach (var note in source?.Notes ?? [])
+        foreach (var note in source?.In(_voice) ?? [])
             if (note.TickOffset + note.Duration.Ticks <= tick) _target.AddNote(note);
-        NoteSequencer.PadTo(_target, tick);
+        NoteSequencer.PadTo(_target, tick, _voice);
     }
 
     private void Write(Note note)
@@ -115,16 +116,17 @@ internal sealed class PassageWriter
     /// <summary>Adds back what follows the written stretch in this measure, on its old beat.</summary>
     private void Finish()
     {
-        var old = _staff.GetMeasure(_number)?.Notes ?? [];
+        var old = _staff.GetMeasure(_number)?.In(_voice) ?? [];
         int end = _target.UsedTicks;
         var broken = old.Where(n => n.TickOffset < end).Select(n => n.TupletGroup).OfType<Guid>().ToHashSet();
         foreach (var note in old.Where(n => n.TickOffset >= end && !(n.TupletGroup is { } g && broken.Contains(g))).ToList())
         {
-            NoteSequencer.PadTo(_target, note.TickOffset);
+            NoteSequencer.PadTo(_target, note.TickOffset, _voice);
             _target.AddNote(note);
         }
         var kept = _target.Notes.Select(n => n.Id).ToHashSet();
         Replaced += old.Count(n => !n.IsRest && !kept.Contains(n.Id));
-        Contents[_number] = _target.Notes;
+        var otherVoice = _staff.GetMeasure(_number)?.Notes.Where(n => n.Voice != _voice) ?? [];
+        Contents[_number] = [.. _target.Notes, .. otherVoice];
     }
 }

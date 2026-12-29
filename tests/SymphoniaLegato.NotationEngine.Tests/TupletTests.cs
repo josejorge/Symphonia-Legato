@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.0.1
 
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -193,9 +193,9 @@ public sealed class TupletTests
             var some = bar.Notes.Count > 0 ? bar.Notes[random.Next(bar.Notes.Count)] : null;
             switch (random.Next(7))
             {
-                case 0 when (int)value * ratio.Normal <= bar.RemainingTicks:
+                case 0 when (int)value * ratio.Normal <= bar.RemainingIn(1):
                     _editor.AddTuplet(Staff.Id, number, bar.Notes.Count, N(NoteName.C, value), ratio); break;
-                case 1 when (int)value <= bar.RemainingTicks: Add(number, N(NoteName.D, value)); break;
+                case 1 when (int)value <= bar.RemainingIn(1): Add(number, N(NoteName.D, value)); break;
                 case 2 when some is not null: _editor.ChangeDuration(Staff.Id, number, some.Id, new Duration(value, random.Next(2))); break;
                 case 3 when some is not null: _editor.DeleteNote(Staff.Id, number, some.Id); break;
                 case 4 when some is not null:

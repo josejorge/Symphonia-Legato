@@ -3,8 +3,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
-// Last edit date: 2026-09-15
-// Version: 1.0.0
+// Last edit date: 2026-12-28
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -18,6 +18,9 @@ namespace SymphoniaLegato.NotationEngine;
 public static class StemDirectionCalculator
 {
     private const int MiddleLinePosition = 5;
+
+    /// <summary>With two voices on a staff, the stems tell them apart.</summary>
+    public static StemDirection ForVoice(int voice) => voice == 1 ? StemDirection.Up : StemDirection.Down;
 
     public static StemDirection Calculate(Note note)
     {

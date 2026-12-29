@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -24,7 +24,7 @@ public sealed partial class ScoreEditor
         var unit = first.Duration.Value;
         var members = Arrange([], (int)unit * ratio.Actual, 0, first, first.Duration.Plain(), ratio, Guid.NewGuid());
         var notes = measure.Notes.ToList();
-        notes.InsertRange(Math.Clamp(index, 0, notes.Count), members!);
+        notes.InsertRange(measure.PlaceOf(first.Voice, index), members!);
         ReplaceContents(staffId, measureNumber, $"Add {ratio} tuplet to measure {measureNumber}", notes);
     }
 
@@ -36,6 +36,7 @@ public sealed partial class ScoreEditor
     {
         if (FindStaff(staffId)?.GetMeasure(measureNumber) is not { } measure
             || measure.Notes.Find(n => n.Id == memberId) is not { TupletGroup: { } group } member) return null;
+        note.Voice = member.Voice;
         var before = measure.TupletOf(group);
         int at = before.TakeWhile(n => n != member).Sum(n => n.Duration.WrittenTicks);
         var after = Arrange(before, before.Sum(n => n.Duration.WrittenTicks), at, note, note.Duration.Plain(), member.Duration.Tuplet, group);
@@ -102,18 +103,18 @@ public sealed partial class ScoreEditor
             if (next <= at) Add(member.Copy(keepId: true), member.Duration.Plain());
             else if (start >= end)
             {
-                if (!placed) { NoteSequencer.PadTo(scratch, at); Add(note, duration); placed = true; }
-                NoteSequencer.PadTo(scratch, start);
+                if (!placed) { NoteSequencer.PadTo(scratch, at, note.Voice); Add(note, duration); placed = true; }
+                NoteSequencer.PadTo(scratch, start, note.Voice);
                 Add(member.Copy(keepId: true), member.Duration.Plain());
             }
             start = next;
         }
-        if (!placed) { NoteSequencer.PadTo(scratch, at); Add(note, duration); }
+        if (!placed) { NoteSequencer.PadTo(scratch, at, note.Voice); Add(note, duration); }
         // One rest for each note still to come, rather than a few long ones.
         var unit = new Duration(duration.Value);
         while (old.Count == 0 && scratch.UsedTicks % unit.Ticks == 0 && scratch.UsedTicks + unit.Ticks <= length)
-            scratch.AddNote(new Note { Duration = unit });
-        NoteSequencer.PadTo(scratch, length);
+            scratch.AddNote(new Note { Voice = note.Voice, Duration = unit });
+        NoteSequencer.PadTo(scratch, length, note.Voice);
 
         foreach (var n in scratch.Notes)
         {

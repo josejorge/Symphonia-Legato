@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -76,12 +76,14 @@ public sealed partial class ScoreEditorViewModel
     public void ExtendSelectionTo(Guid staffId, int measureNumber, Guid? noteId, int insertIndex = int.MaxValue)
     {
         if (Staves.FirstOrDefault(s => s.Id == staffId) is not { } staff
-            || staff.GetMeasure(measureNumber) is not { Notes.Count: > 0 } measure) return;
-        var id = noteId ?? measure.Notes[Math.Clamp(insertIndex - 1, 0, measure.Notes.Count - 1)].Id;
+            || staff.GetMeasure(measureNumber) is not { } measure) return;
+        var line = measure.In(ActiveVoice);
+        if (noteId is null && line.Count == 0) return;
+        var id = noteId ?? line[Math.Clamp(insertIndex - 1, 0, line.Count - 1)].Id;
 
-        if (SelectedNoteId is null || SelectedStaffId != staffId)
+        if (SelectedNoteId is null || SelectedStaffId != staffId || !line.Exists(n => n.Id == id))
         {
-            if (SelectedNoteId is not null) Report("A selection stays on one staff — started again here");
+            if (SelectedNoteId is not null) Report("A selection stays in one voice of one staff — started again here");
             SelectNote(staffId, measureNumber, id);
             return;
         }
@@ -112,7 +114,8 @@ public sealed partial class ScoreEditorViewModel
     {
         if (CurrentStaff is not { } staff || InOrder(staff) is not { Count: > 0 } notes) return;
         SelectRun(staff, notes, 0, notes.Count - 1);
-        Report($"{notes.Count} selected on this staff");
+        Report($"{notes.Count} selected on this staff"
+            + (staff.Measures.Any(m => m.HasTwoVoices) ? $", in voice {ActiveVoice}" : ""));
     }
 
     /// <summary>The measures that several selected notes cover, or null.</summary>
@@ -163,7 +166,7 @@ public sealed partial class ScoreEditorViewModel
         if (_clipboard is not { } passage) { Report("Nothing to paste yet — select notes and press Ctrl+C"); return; }
         if (PastePoint(staff) is not var (measure, tick)) return;
 
-        var (pasted, replaced) = Editor.Paste(staff.Id, measure, tick, passage);
+        var (pasted, replaced) = Editor.Paste(staff.Id, measure, tick, passage, ActiveVoice);
         if (pasted.Count == 0)
         {
             Report("Cannot paste here: it would cut a triplet or other tuplet in two");
@@ -192,8 +195,8 @@ public sealed partial class ScoreEditorViewModel
         }
         if (staff.GetMeasure(SelectedMeasure) is not { } measure) return null;
         // No note selected: after what the measure holds, or from its start if it is full.
-        bool atStart = _caretIndex == 0 || measure.IsFull;
-        return (measure.Number, atStart ? 0 : measure.UsedTicks);
+        bool atStart = _caretIndex == 0 || measure.RemainingIn(ActiveVoice) <= 0;
+        return (measure.Number, atStart ? 0 : measure.UsedIn(ActiveVoice));
     }
 
     // ── Changing several notes ────────────────────────────────────────
@@ -205,8 +208,9 @@ public sealed partial class ScoreEditorViewModel
         int first = notes.FindIndex(n => SelectedNoteIds.Contains(n.Note.Id));
         if (first < 0) return;
         var (measure, note) = notes[first];
-        int index = measure.Notes.IndexOf(note), count = SelectedNoteIds.Count;
-        Guid? previous = index > 0 ? measure.Notes[index - 1].Id : null;
+        var line = measure.In(note.Voice);
+        int index = line.IndexOf(note), count = SelectedNoteIds.Count;
+        Guid? previous = index > 0 ? line[index - 1].Id : null;
         Editor.DeleteNotes(staff.Id, SelectedNoteIds);
         SetSelection(staff.Id, measure.Number, previous, caretIndex: 0);
         DisarmPlayback();

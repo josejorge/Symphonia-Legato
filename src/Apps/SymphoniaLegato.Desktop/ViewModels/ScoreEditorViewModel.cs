@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.3.0
+// Version: 4.0.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -101,6 +101,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
         _caretIndex        = null;
         SelectedNoteId     = null;
         SelectedMeasure    = 1;
+        ActiveVoice        = 1;
         SelectedStaffId    = editor.Score.Parts.SelectMany(p => p.Staves).FirstOrDefault()?.Id ?? Guid.Empty;
         DisarmPlayback();
         RefreshLayout();
@@ -132,16 +133,15 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
     private Staff? CurrentStaff => Staves.FirstOrDefault(s => s.Id == SelectedStaffId) ?? Staves.FirstOrDefault();
 
-    /// <summary>Every note and rest of a staff in playing order.</summary>
-    private static List<(Measure Measure, Note Note)> InOrder(Staff staff) =>
-        staff.Measures.OrderBy(m => m.Number)
-            .SelectMany(m => m.Notes.OrderBy(n => n.TickOffset).Select(n => (m, n))).ToList();
+    /// <summary>Every note and rest of the active voice on a staff, in playing order.</summary>
+    private List<(Measure Measure, Note Note)> InOrder(Staff staff) =>
+        staff.Measures.OrderBy(m => m.Number).SelectMany(m => m.In(ActiveVoice).Select(n => (m, n))).ToList();
 
     private (Measure Measure, Note Note)? FindSelected()
     {
         if (SelectedNoteId is not { } id || CurrentStaff is not { } staff) return null;
-        foreach (var item in InOrder(staff))
-            if (item.Note.Id == id) return item;
+        foreach (var measure in staff.Measures)
+            if (measure.Notes.Find(n => n.Id == id) is { } note) return (measure, note);
         return null;
     }
 
@@ -179,6 +179,8 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
         SelectedStaffId = staffId;
         SelectedMeasure = measureNumber;
         _caretIndex     = caretIndex;
+        // Selecting a note also moves to its voice.
+        if (CurrentStaff?.GetMeasure(measureNumber)?.Notes.Find(n => n.Id == noteId) is { } note) ActiveVoice = note.Voice;
         SelectedNoteId  = noteId;
         CollapseSelection(); // even when the same note was already the selected one
     }
@@ -249,7 +251,10 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
     private void GoTo(Staff staff, Measure measure, int tick)
     {
-        var note = measure.Notes.OrderBy(n => Math.Abs(n.TickOffset - tick)).FirstOrDefault();
+        // While entering notes, an empty place in this voice is where the next one can go.
+        var candidates = measure.In(ActiveVoice);
+        if (candidates.Count == 0 && !InputMode) candidates = measure.Notes;
+        var note = candidates.OrderBy(n => Math.Abs(n.TickOffset - tick)).FirstOrDefault();
         if (note is not null) SelectNote(staff.Id, measure.Number, note.Id);
         else SetSelection(staff.Id, measure.Number, null);
     }
@@ -360,7 +365,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
     /// inserts; after the last note appends, continuing into the next empty measure.
     /// </summary>
     public void EnterNoteAtPosition(Guid staffId, int measureNumber, int staffPosition,
-        Clef clef, KeySignature keySig, int insertIndex = int.MaxValue, Guid? chordNoteId = null)
+        Clef clef, KeySignature keySig, int insertIndex = int.MaxValue, Guid? chordNoteId = null, int? beat = null)
     {
         if (Editor is null || Staves.FirstOrDefault(s => s.Id == staffId) is not { } staff
             || staff.GetMeasure(measureNumber) is not { } measure) return;
@@ -373,8 +378,9 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
         var written = StaffPositionCalculator.FromStaffPosition(staffPosition, clef, keySig);
 
+        var line = measure.In(ActiveVoice);
         // On the beat of a tuplet's rest: that is the rest to replace.
-        if (chordNoteId is { } restId && measure.Notes.FindIndex(n => n.Id == restId && n.IsRest) is >= 0 and var restIndex)
+        if (chordNoteId is { } restId && line.FindIndex(n => n.Id == restId && n.IsRest) is >= 0 and var restIndex)
         {
             Enter(staff, measure, restIndex, written, onlyIntoEmptyMeasure: true);
             return;
@@ -386,9 +392,9 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             return;
         }
 
-        bool append = insertIndex >= measure.Notes.Count;
-        Enter(staff, measure, append ? measure.Notes.Count : insertIndex, written,
-            onlyIntoEmptyMeasure: true);
+        // On the beat of a note in the other voice, which this voice has not reached yet.
+        int? start = beat > measure.UsedIn(ActiveVoice) ? beat : null;
+        Enter(staff, measure, Math.Min(insertIndex, line.Count), written, onlyIntoEmptyMeasure: true, start);
     }
 
     /// <summary>
@@ -401,12 +407,12 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
         var clef = ScorePostProcessor.ClefAt(staff, measure.Number);
         var key  = ScorePostProcessor.KeyAt(Editor!.Score, staff, measure.Number);
-        var before = measure.Notes.Take(index).LastOrDefault(n => n.Pitch is not null)
+        var before = measure.In(ActiveVoice).Take(index).LastOrDefault(n => n.Pitch is not null)
             ?? InOrder(staff).LastOrDefault(n => n.Measure.Number < measure.Number && n.Note.Pitch is not null).Note;
+        var pitch = before?.Pitch is { } reference ? NearestPitch(name, reference)
+            : BesideOtherVoice(measure, name) ?? new Pitch(name, Accidental.Natural, DefaultOctave(clef));
 
-        Enter(staff, measure, index,
-            InKey(before?.Pitch is { } reference ? NearestPitch(name, reference)
-                : new Pitch(name, Accidental.Natural, DefaultOctave(clef)), key),
+        Enter(staff, measure, index, InKey(pitch, key),
             onlyIntoEmptyMeasure: false);
     }
 
@@ -417,8 +423,9 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
         if (Editor is null || CurrentStaff is not { } staff) return null;
         if (!InputMode) { Report("Selection mode — press N to enter notes"); return null; }
         if (staff.GetMeasure(SelectedMeasure) is not { } measure) return null;
-        int index = FindSelected() is { } sel ? sel.Measure.Notes.IndexOf(sel.Note) + 1
-            : Math.Min(_caretIndex ?? measure.Notes.Count, measure.Notes.Count);
+        var line = measure.In(ActiveVoice);
+        int index = FindSelected() is { } sel ? sel.Measure.In(sel.Note.Voice).IndexOf(sel.Note) + 1
+            : Math.Min(_caretIndex ?? line.Count, line.Count);
         return (staff, measure, index);
     }
 
@@ -456,16 +463,20 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
     /// <summary>Places the armed duration at an index, or explains why it cannot.
     /// Returns true if something was written.</summary>
-    private bool Enter(Staff staff, Measure measure, int index, Pitch written, bool onlyIntoEmptyMeasure)
+    /// <param name="index">Position within the active voice.</param>
+    /// <param name="start">A later beat to begin at, after the end of the voice; rests lead there.</param>
+    private bool Enter(Staff staff, Measure measure, int index, Pitch written, bool onlyIntoEmptyMeasure, int? start = null)
     {
+        int voice = ActiveVoice;
         var place = TupletPlace(measure, index);
         var ratio = ActiveTuplet > 0 ? TupletRatio.For(ActiveTuplet) : default;
         int needed = place is not null ? 0
             : ratio.IsTuplet ? (int)SelectedDuration.Value * ratio.Normal : SelectedDuration.Ticks;
 
-        if (needed > measure.RemainingTicks)
+        int room = start is { } tick ? measure.TimeSignature.TicksPerMeasure - tick : measure.RemainingIn(voice);
+        if (needed > room)
         {
-            if (index < measure.Notes.Count)
+            if (start is not null || index < measure.In(voice).Count)
             {
                 Report($"Measure {measure.Number} has no room for this duration");
                 return false;
@@ -474,7 +485,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             int next = measure.Number + 1;
             if (staff.GetMeasure(next) is { } following)
             {
-                if (needed > following.RemainingTicks || (onlyIntoEmptyMeasure && following.Notes.Count > 0))
+                if (needed > following.RemainingIn(voice) || (onlyIntoEmptyMeasure && following.In(voice).Count > 0))
                 {
                     Report($"Measure {measure.Number} is full");
                     return false;
@@ -482,7 +493,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             }
             else if (needed <= measure.TimeSignature.TicksPerMeasure) Editor!.AddMeasures(measure.Number, 1);
 
-            if (staff.GetMeasure(next) is not { } target || needed > target.RemainingTicks)
+            if (staff.GetMeasure(next) is not { } target || needed > target.RemainingIn(voice))
             {
                 Report($"This duration does not fit in a {measure.TimeSignature} measure");
                 return false;
@@ -490,7 +501,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             (measure, index) = (target, 0);
         }
 
-        var note = new Note { Duration = SelectedDuration, Hand = SelectedHand };
+        var note = new Note { Voice = voice, Duration = SelectedDuration, Hand = SelectedHand };
         if (!InputRest) note.Pitch = ApplyAccidental(written);
         if (note.Pitch is { MidiNumber: < 0 or > MaxMidi })
         {
@@ -502,6 +513,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
         {
             if (!WriteInTuplet(staff, measure, place, note)) return false;
         }
+        else if (start is { } beat) Editor!.AddNoteAt(staff.Id, measure.Number, beat, note, ratio);
         else if (ratio.IsTuplet) Editor!.AddTuplet(staff.Id, measure.Number, index, note, ratio);
         else Editor!.InsertNote(staff.Id, measure.Number, index, note);
         SetSelection(staff.Id, measure.Number, note.Id);
@@ -546,6 +558,20 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
     private static int DefaultOctave(Clef clef) => clef.Type is ClefType.Bass or ClefType.Tenor ? 3 : 4;
 
+    /// <summary>A voice's first note goes on its own side of what the other voice has in the
+    /// measure: voice 1 above it, voice 2 below. Null if the other voice is silent.</summary>
+    private Pitch? BesideOtherVoice(Measure measure, NoteName name)
+    {
+        var others = measure.In(ActiveVoice == 1 ? 2 : 1).Where(n => n.Pitch is not null)
+            .SelectMany(n => n.ChordNotes.Prepend(n.Pitch!.Value)).ToList();
+        if (others.Count == 0) return null;
+        // Steps count letters, so accidentals don't matter here.
+        static int Step(Pitch p) => p.Octave * 7 + (int)p.Name;
+        int edge = ActiveVoice == 1 ? others.Max(Step) : others.Min(Step);
+        int apart = ActiveVoice == 1 ? ((int)name - edge % 7 + 7) % 7 : -((edge % 7 - (int)name + 7) % 7);
+        return new Pitch(name, Accidental.Natural, (edge + apart) / 7);
+    }
+
     private static Pitch NearestPitch(NoteName name, Pitch reference) =>
         new[] { reference.Octave, reference.Octave - 1, reference.Octave + 1 }
             .Select(octave => new Pitch(name, Accidental.Natural, octave))
@@ -563,8 +589,9 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
             Report($"This rest completes a {name}. To remove the {name}, delete its notes");
             return;
         }
-        int index = sel.Measure.Notes.IndexOf(sel.Note);
-        Guid? previous = index > 0 ? sel.Measure.Notes[index - 1].Id : null;
+        var line = sel.Measure.In(sel.Note.Voice);
+        int index = line.IndexOf(sel.Note);
+        Guid? previous = index > 0 ? line[index - 1].Id : null;
         Editor.DeleteNote(SelectedStaffId, sel.Measure.Number, sel.Note.Id);
         SetSelection(SelectedStaffId, sel.Measure.Number, previous, caretIndex: 0);
         DisarmPlayback();
@@ -603,7 +630,7 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
         var notes = InOrder(staff);
         int a = notes.FindIndex(n => n.Note.Id == start), b = notes.FindIndex(n => n.Note.Id == end);
-        if (a < 0 || b < 0) { Report("A slur must start and end on the same staff"); return; }
+        if (a < 0 || b < 0) { Report("A slur must start and end on the same staff, in the same voice"); return; }
         if (a > b) (a, b) = (b, a);
         Editor.AddSlur(staff.Id, notes[a].Measure.Number, new Slur
         {

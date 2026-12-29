@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -69,10 +69,11 @@ public sealed partial class ScoreEditorViewModel
 
     /// <summary>The place in a tuplet that a note entered at this index takes, or null when it
     /// goes between notes as usual. Nothing can be squeezed into a tuplet, only replaced.</summary>
-    private static Note? TupletPlace(Measure measure, int index)
+    private Note? TupletPlace(Measure measure, int index)
     {
-        if (index < 0 || index >= measure.Notes.Count || measure.Notes[index] is not { TupletGroup: { } group } next) return null;
-        return next.IsRest || (index > 0 && measure.Notes[index - 1].TupletGroup == group) ? next : null;
+        var line = measure.In(ActiveVoice);
+        if (index < 0 || index >= line.Count || line[index] is not { TupletGroup: { } group } next) return null;
+        return next.IsRest || (index > 0 && line[index - 1].TupletGroup == group) ? next : null;
     }
 
     private bool WriteInTuplet(Staff staff, Measure measure, Note place, Note note)

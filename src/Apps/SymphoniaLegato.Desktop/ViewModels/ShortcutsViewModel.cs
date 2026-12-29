@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 1.2.2
+// Version: 1.2.3
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -52,6 +52,7 @@ public sealed partial class ShortcutsViewModel : ViewModelBase
             new(".", "Toggle dot"),
             new("Ctrl+3", "Triplets on / off; in selection mode, makes the selected note a triplet"),
             new("Ctrl+2, 4 – 7", "The same for groups of 2, 4, 5, 6 or 7 notes"),
+            new("Alt+1, Alt+2", "Enter notes in voice 1 or 2; in selection mode, moves the selected notes there"),
             new("N", "Switch between note entry and selection mode"),
             new("S", "Slur: start at the selected note, then click its end (or select it and press S)"),
             new("T", "Tie the selected note to the next one (again to remove)"),

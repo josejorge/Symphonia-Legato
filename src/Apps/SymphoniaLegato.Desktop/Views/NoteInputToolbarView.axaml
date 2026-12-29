@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 2.2.0
+Version: 2.3.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -111,6 +111,20 @@ Version: 2.2.0
           </ToggleButton>
         </StackPanel>
         <TextBlock Classes="caption" Text="Note length"/>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="group">
+      <StackPanel Spacing="1">
+        <StackPanel Orientation="Horizontal" Spacing="1" HorizontalAlignment="Center">
+          <Button Classes="tool" Content="1" FontWeight="Bold" FontSize="14" AutomationProperties.Name="Voice 1"
+                  ToolTip.Tip="Voice 1, the upper one (Alt+1). In selection mode, moves the selected notes to it"
+                  Command="{Binding SelectVoiceCommand}" CommandParameter="1" Classes.on="{Binding IsVoice1}"/>
+          <Button Classes="tool" Content="2" FontWeight="Bold" FontSize="14" AutomationProperties.Name="Voice 2"
+                  ToolTip.Tip="Voice 2, the lower one, with its own rhythm (Alt+2). In selection mode, moves the selected notes to it"
+                  Command="{Binding SelectVoiceCommand}" CommandParameter="2" Classes.on="{Binding IsVoice2}"/>
+        </StackPanel>
+        <TextBlock Classes="caption" Text="Voice"/>
       </StackPanel>
     </Border>
 

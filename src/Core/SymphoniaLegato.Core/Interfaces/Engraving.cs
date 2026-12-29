@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -75,6 +75,14 @@ public static class Engraving
             yield return new Stroke(t.StartX, t.Y, middle - gap, t.Y, width);
             yield return new Stroke(middle + gap, t.Y, t.EndX, t.Y, width);
             yield return new Stroke(t.EndX, t.Y, t.EndX, hook, width);
+        }
+
+        // Half and whole rests need a line to sit on or hang from, also outside the staff.
+        foreach (var el in m.Elements.Where(e => e is { IsRest: true, NoteValue: NoteValue.Half or NoteValue.Whole }
+                                                 && e.StaffPosition is < 1 or > 9))
+        {
+            double y = YOf(top, sp, el.StaffPosition), half = Width(el.NoteValue) / 2 + LedgerReach;
+            yield return new Stroke(el.X - half * sp, y, el.X + half * sp, y, LedgerWidth * sp);
         }
 
         foreach (var el in m.Elements.Where(e => !e.IsRest))
@@ -250,7 +258,7 @@ public static class Engraving
         foreach (var (x, position) in heads)
             yield return new PlacedSymbol(head, x - half, YOf(top, sp, position), SymbolRole.Notehead, el.NoteId);
 
-        double left = heads.Min(h => h.X) - half - accidentalGap * sp;
+        double left = heads.Min(h => h.X) - half - accidentalGap * sp - el.AccidentalShift;
         var accidentals = el.ChordPositions.Select(c => (c.StaffPosition, c.ShowAccidental, c.Accidental))
             .Prepend((el.StaffPosition, el.ShowAccidental, el.Accidental));
         foreach (var (position, show, accidental) in accidentals)
@@ -265,9 +273,11 @@ public static class Engraving
             yield return new PlacedSymbol(symbol, left - font.Advance(symbol) * sp, YOf(top, sp, position));
         }
 
-        // A dot never sits on a staff line: a note on a line gets its dot in the space above.
-        double dotX = heads.Max(h => h.X) + half + dotGap * sp;
-        foreach (int position in heads.Select(h => h.Position % 2 == 0 ? h.Position : h.Position + 1).Distinct())
+        // A dot never sits on a staff line: a note on a line gets its dot in the space above, or
+        // below if it belongs to a lower voice.
+        double dotX = heads.Max(h => h.X) + half + dotGap * sp + el.DotShift;
+        int toSpace = el is { SharesStaff: true, Voice: > 1 } ? -1 : 1;
+        foreach (int position in heads.Select(h => h.Position % 2 == 0 ? h.Position : h.Position + toSpace).Distinct())
             for (int d = 0; d < el.Dots; d++)
                 yield return new PlacedSymbol(MusicSymbol.AugmentationDot, dotX + d * dotStep * sp, YOf(top, sp, position));
 
@@ -310,14 +320,15 @@ public static class Engraving
 
         bool small = el.Articulation is Articulation.Staccato or Articulation.Tenuto;
         bool sideFollowsStem = small || el.Articulation is Articulation.Staccatissimo or Articulation.Accent;
-        bool above = !sideFollowsStem || el.Stem == StemDirection.Down || (el.Stem == StemDirection.None && el.StaffPosition >= 5);
+        bool above = el.SharesStaff ? el.Voice == 1 : !sideFollowsStem || el.Stem == StemDirection.Down || (el.Stem == StemDirection.None && el.StaffPosition >= 5);
         var symbol = above ? aboveSymbol : belowSymbol;
         var box = font.Bounds(symbol);
         double x = el.X - (box.Left + box.Right) / 2 * sp;
         int outer = above ? heads.Max(h => h.Position) : heads.Min(h => h.Position);
         double away = above ? -1 : 1, headY = YOf(top, sp, outer);
 
-        if (small) // sits in the next free space, inside the staff if need be
+        bool onStemSide = el.Stem == (above ? StemDirection.Up : StemDirection.Down);
+        if (small && !onStemSide) // sits in the next free space, inside the staff if need be
         {
             double centre = headY + away * (outer % 2 == 0 ? 1 : 1.5) * sp;
             return new PlacedSymbol(symbol, x, centre - (box.Top + box.Bottom) / 2 * sp);
@@ -326,7 +337,7 @@ public static class Engraving
         const double gap = 0.5;
         double edge = above
             ? Math.Min(top, el.Stem == StemDirection.Up ? el.StemEndY : headY - sp / 2) - gap * sp
-            : Math.Max(top + 4 * sp, headY + sp / 2) + gap * sp;
+            : Math.Max(top + 4 * sp, el.Stem == StemDirection.Down ? el.StemEndY : headY + sp / 2) + gap * sp;
         return new PlacedSymbol(symbol, x, edge - (above ? box.Bottom : box.Top) * sp);
     }
 
@@ -342,8 +353,10 @@ public static class Engraving
         };
         double half = font.Advance(symbol) / 2 * sp;
         // A whole rest hangs from the fourth line; the others are placed from the middle one.
-        yield return new PlacedSymbol(symbol, el.X - half, YOf(top, sp, el.NoteValue == NoteValue.Whole ? 7 : 5), SymbolRole.Rest, el.NoteId);
+        // With two voices, both move up or down out of the other's way.
+        int moved = el.StaffPosition - 5;
+        yield return new PlacedSymbol(symbol, el.X - half, YOf(top, sp, (el.NoteValue == NoteValue.Whole ? 7 : 5) + moved), SymbolRole.Rest, el.NoteId);
         for (int d = 0; d < el.Dots; d++)
-            yield return new PlacedSymbol(MusicSymbol.AugmentationDot, el.X + half + (dotGap + d * dotStep) * sp, YOf(top, sp, 6));
+            yield return new PlacedSymbol(MusicSymbol.AugmentationDot, el.X + half + (dotGap + d * dotStep) * sp, YOf(top, sp, 6 + moved));
     }
 }

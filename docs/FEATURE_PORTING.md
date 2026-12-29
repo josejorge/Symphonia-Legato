@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-12-28
 Last edit date: 2026-12-28
-Version: 1.2.1
+Version: 1.2.2
 -->
 # Features worth taking from MuseScore and Audiveris
 
@@ -32,7 +32,7 @@ This is a developer's reading, not legal advice.
 | 3 | ⏸ On hold. **Import a scanned or PDF score** | Audiveris | Call an installed Audiveris in batch mode (`-batch -export -output`), then open the MusicXML it writes | Medium |
 | 4 | ✅ (5.2.0) Tuplets | MuseScore | Write our own. Touches the duration model, entry, layout, playback and files | Large |
 | 5 | Better sounds | MuseScore's MS Basic, 51 MB | Needs a C# SoundFont player. The file is in the compressed `.sf3` format, so check the player reads it, or convert it | Medium |
-| 6 | Two voices on one staff | MuseScore | Write our own; the largest change to the model | Large |
+| 6 | ✅ (6.0.0) Two voices on one staff | MuseScore | Write our own; the largest change to the model | Large |
 | 7 | Score templates, separate parts, chord symbols, lyrics entry | MuseScore | Write our own, one at a time | Medium each |
 
 ## Notes on scan import
@@ -41,7 +41,7 @@ This is a developer's reading, not legal advice.
   reach for many scores. The result needs proof-reading.
 - The current source needs Java 25. The user would install Audiveris separately; we would not ship it.
 - Scan import comes third because saving old paper scores is what the project is for. Its music can
-  have several voices on one staff, which we cannot represent yet; item 6 will improve the result.
+  have several voices on one staff. Two are kept since 6.0.0 (item 6).
 - **On hold since 2026-12-28** until installing Audiveris has been cleared. There is no official portable
   download, but the Windows installer includes Java and can be unpacked instead of run.
 - Not tried yet: neither Audiveris nor Java is installed on the development machine.

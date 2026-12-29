@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -32,7 +32,38 @@ public static class Performance
 
     /// <summary>The notes of one staff. A note marked with a hand keeps it; the others get
     /// <paramref name="usualHand"/>.</summary>
-    public static List<PerformedNote> Of(Staff staff, PlaybackOrder order, Hand usualHand = Hand.Right)
+    public static List<PerformedNote> Of(Staff staff, PlaybackOrder order, Hand usualHand = Hand.Right) =>
+        staff.Measures.Any(m => m.HasTwoVoices)
+            ? OnOneKeyboard(Enumerable.Range(1, Measure.MaxVoices).SelectMany(voice => Of(staff, voice, order, usualHand)))
+            : Of(staff, 1, order, usualHand);
+
+    /// <summary>Two voices can want the same key at once, but a piano has only one: pressed
+    /// together it is one note, as long as the longer of the two; pressed again while it is
+    /// held, it is struck again and still held to the end of the longer.</summary>
+    private static List<PerformedNote> OnOneKeyboard(IEnumerable<PerformedNote> notes)
+    {
+        var result = new List<PerformedNote>();
+        foreach (var key in notes.GroupBy(n => n.Midi))
+        {
+            PerformedNote? held = null;
+            foreach (var note in key.OrderBy(n => n.Start))
+            {
+                var next = note;
+                if (held is not null && note.Start < held.End)
+                {
+                    next = note with { End = Math.Max(note.End, held.End), Velocity = Math.Max(note.Velocity, held.Velocity) };
+                    if (note.Start == held.Start) next = next with { Finger = Math.Max(note.Finger, held.Finger) };
+                    else result.Add(held with { End = note.Start });
+                }
+                else if (held is not null) result.Add(held);
+                held = next;
+            }
+            if (held is not null) result.Add(held);
+        }
+        return result.OrderBy(n => n.Start).ThenBy(n => n.Midi).ToList();
+    }
+
+    private static List<PerformedNote> Of(Staff staff, int voice, PlaybackOrder order, Hand usualHand)
     {
         var result = new List<PerformedNote>();
         // Notes still sounding, by key. A tied note prolongs its entry instead of starting a
@@ -53,7 +84,7 @@ public static class Performance
         {
             if (step.IsJump) previous = null; // a tie does not reach across a repeat
             if (!measures.TryGetValue(step.MeasureNumber, out var measure)) continue;
-            foreach (var note in measure.Notes.OrderBy(n => n.TickOffset))
+            foreach (var note in measure.In(voice))
             {
                 bool tied = previous is { IsTiedTo: true, Pitch: { } before } && note.Pitch is { } now
                             && before.MidiNumber == now.MidiNumber;

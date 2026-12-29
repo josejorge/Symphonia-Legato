@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.0.0
+// Version: 2.0.1
 
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Interaction;
@@ -100,7 +100,7 @@ public sealed class MidiImporter : IScoreImporter
             score.Parts.Add(part);
         }
 
-        if (shortened) score.ImportWarnings.Add("Overlapping notes were shortened: each staff holds one voice");
+        if (shortened) score.ImportWarnings.Add("Overlapping notes were shortened: MIDI import uses one voice per staff");
         if (score.Parts.Count == 0) throw new InvalidDataException("The MIDI file contains no notes");
         return score;
     }

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -31,8 +31,14 @@ public static class BeamCalculator
             note.IsBeamEnd = false;
         }
 
+        int groupId = 1;
+        for (int voice = 1; voice <= Measure.MaxVoices; voice++) AssignBeams(measure, voice, ref groupId);
+    }
+
+    private static void AssignBeams(Measure measure, int voice, ref int groupId)
+    {
         int beatGroupSize = GetBeatGroupTicks(measure.TimeSignature);
-        var beamableNotes = measure.Notes
+        var beamableNotes = measure.In(voice)
             .Where(n => !n.IsRest && BeamableValues.Contains(n.Duration.Value))
             .OrderBy(n => n.TickOffset)
             .ToList();
@@ -40,7 +46,6 @@ public static class BeamCalculator
         if (beamableNotes.Count < 2) return;
 
         // Group notes that fall within the same beat group
-        int groupId = 1;
         int i = 0;
         while (i < beamableNotes.Count)
         {
@@ -56,7 +61,8 @@ public static class BeamCalculator
 
             if (groupNotes.Count >= 2)
             {
-                var direction = StemDirectionCalculator.CalculateForGroup(groupNotes);
+                var direction = measure.HasTwoVoices ? StemDirectionCalculator.ForVoice(voice)
+                    : StemDirectionCalculator.CalculateForGroup(groupNotes);
                 for (int j = 0; j < groupNotes.Count; j++)
                 {
                     groupNotes[j].BeamGroup = groupId;

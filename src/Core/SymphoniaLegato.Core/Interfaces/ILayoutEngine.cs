@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.3.0
+// Version: 1.4.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -183,6 +183,14 @@ public sealed class RenderedNoteElement
     public bool IsRest { get; init; }
     /// <summary>Part of a tuplet: a rest here is a place for a note.</summary>
     public bool InTuplet { get; init; }
+    public int Voice { get; init; } = 1;
+    /// <summary>The measure has two voices, so everything belonging to voice 1 goes above and
+    /// everything belonging to voice 2 below.</summary>
+    public bool SharesStaff { get; init; }
+    /// <summary>Pixels its accidentals (to the left) and dots (to the right) must keep clear
+    /// for the other voice.</summary>
+    public double AccidentalShift { get; init; }
+    public double DotShift { get; init; }
 
     // Ledger lines
     public bool NeedsLedgerLines { get; init; }

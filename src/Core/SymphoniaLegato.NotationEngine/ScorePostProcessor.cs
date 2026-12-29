@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -31,7 +31,7 @@ public static class ScorePostProcessor
         // Clef and key carry forward until changed, and start afresh on every staff.
         var key  = initialKey;
         var clef = staff.DefaultClef;
-        Note? previous = null;
+        var previous = new Note?[Measure.MaxVoices + 1]; // by voice: a tie stays in its voice
 
         foreach (var measure in staff.Measures.OrderBy(m => m.Number))
         {
@@ -43,15 +43,16 @@ public static class ScorePostProcessor
                 note.StaffPosition = note.Pitch is { } pitch
                     ? StaffPositionCalculator.Calculate(pitch, clef)
                     : RestPosition;
-                note.IsTiedFrom = previous is not null && TieIsValid(previous, note);
+                note.IsTiedFrom = previous[note.Voice] is { } before && TieIsValid(before, note);
                 note.Stem = StemDirection.Auto; // recomputed below, never sticky
-                previous = note;
+                previous[note.Voice] = note;
             }
 
             BeamCalculator.AssignBeams(measure);
             AccidentalProcessor.Process(measure, key);
             foreach (var note in measure.Notes.Where(n => n.BeamGroup == 0))
-                note.Stem = StemDirectionCalculator.Calculate(note);
+                note.Stem = measure.HasTwoVoices && !note.IsRest && note.Duration.Value < NoteValue.Whole
+                    ? StemDirectionCalculator.ForVoice(note.Voice) : StemDirectionCalculator.Calculate(note);
         }
     }
 

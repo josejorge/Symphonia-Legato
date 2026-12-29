@@ -40,6 +40,21 @@ Groups of 2 and 4 fill the time of three notes, for music in 6/8 and similar.
   or a triplet back into one note.
 - Copying part of a triplet copies its whole rhythm, with rests for the notes you did not select.
 
+### Two voices on one staff
+
+Use a second voice when one hand plays two things at once, such as a melody over long held notes.
+
+1. Enter the upper line as usual. It is voice **1**.
+2. Click a note in the measure where the lower line begins, then press **2** under "Voice" in the palette, or Alt+2.
+3. Enter the lower line. It starts at the beginning of the measure and has its own rhythm.
+   To begin later, click below the note of voice 1 where it should start, or enter rests first.
+4. Press **1** or Alt+1 to go back to the upper line.
+
+- Stems of voice 1 point up and those of voice 2 down, in every measure that uses both.
+- Clicking a note changes to its voice, and ← / → stay in it.
+- **Moving notes:** in selection mode (N), select notes and press the other voice's button. They keep their beat
+  and replace what the other voice had there.
+
 ### Changing the length of a note
 
 Click the note, then press **Q** (half as long) or **W** (twice as long), or use the Edit menu.
@@ -51,7 +66,7 @@ A length that would cross the bar line is refused.
 ### Selecting, copying and pasting
 
 1. Click the first note, then **Shift+click** the last one (or hold Shift and press ← / →).
-   **Ctrl+A** selects the whole staff. A selection stays on one staff.
+   **Ctrl+A** selects the whole staff. A selection stays in one voice of one staff.
 2. **Ctrl+C** copies, **Ctrl+X** cuts.
 3. Click the note where the music should start, or move to an empty measure with Ctrl+→, and press
    **Ctrl+V**. Pasting **replaces** what is there; Ctrl+Z brings it back.

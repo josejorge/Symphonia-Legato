@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.3.0
+// Version: 2.4.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Interfaces;
@@ -18,7 +18,7 @@ namespace SymphoniaLegato.LayoutEngine;
 /// staff spaces (the gap between two staff lines) so zooming never changes line breaks.
 /// Notes that sound together share one X across every staff of the system.
 /// </summary>
-public sealed class LayoutEngine : ILayoutEngine
+public sealed partial class LayoutEngine : ILayoutEngine
 {
     private readonly ILogger<LayoutEngine> _logger;
 
@@ -46,6 +46,7 @@ public sealed class LayoutEngine : ILayoutEngine
     private const double TitleHeight     = 6.0;
     private const double LowNoteRoom     = 1.6;   // from a low note down to a dynamic…
     private const double LowMarkRoom     = 2.4;   // …and from an articulation under it
+    private const double LowStemRoom     = 0.6;   // …and from the end of a stem
     private const double RepeatEndRoom   = 1.0;   // extra space before a closing repeat sign
     private const double TupletGap       = 1.2;   // from the notes or staff to a tuplet number
     private const double TupletMarkRoom  = 1.5;   // an articulation between note and number
@@ -148,16 +149,19 @@ public sealed class LayoutEngine : ILayoutEngine
 
         var withAccidental = notes.Where(n => n.ShowAccidental || n.ChordShowAccidentals.Contains(true))
             .Select(n => n.TickOffset).ToHashSet();
+        var twoVoices = cells.Where(c => c.Source?.HasTwoVoices == true).Select(c => VoicePlaces(c.Source!, c.Clef)).ToList();
+        double Extra(int tick, Func<VoicePlace, double> room) =>
+            twoVoices.SelectMany(places => places.Values).Where(p => p.Tick == tick).Select(room).DefaultIfEmpty(0).Max();
         var ticks = notes.Select(n => n.TickOffset).Append(0).Where(t => t < end).Distinct().OrderBy(t => t).ToList();
 
         var columns = new List<(int, double)>();
         double x = NoteLeadIn + (cells.Any(c => c.Source?.StartBarline == BarlineType.RepeatStart) ? Engraving.RepeatSignWidth : 0);
         for (int i = 0; i < ticks.Count; i++)
         {
-            if (withAccidental.Contains(ticks[i])) x += AccidentalWidth;
+            if (withAccidental.Contains(ticks[i])) x += AccidentalWidth + Extra(ticks[i], p => p.Accidental);
             columns.Add((ticks[i], x));
             int length = (i + 1 < ticks.Count ? ticks[i + 1] : end) - ticks[i];
-            x += Math.Max(MinNoteWidth, QuarterWidth * Math.Pow(length / 1024.0, SpacingExponent));
+            x += Extra(ticks[i], p => p.Head) + Math.Max(MinNoteWidth, QuarterWidth * Math.Pow(length / 1024.0, SpacingExponent));
         }
         if (cells.Any(c => c.Source?.EndBarline == BarlineType.RepeatEnd)) x += RepeatEndRoom;
         columns.Add((end, notes.Count == 0 ? Math.Max(x, MinMeasureWidth) : x));
@@ -320,8 +324,9 @@ public sealed class LayoutEngine : ILayoutEngine
         }
 
         var measure  = c.Source;
+        var places   = measure?.HasTwoVoices == true ? VoicePlaces(measure, c.Clef) : null;
         var elements = (measure?.Notes ?? []).OrderBy(n => n.TickOffset)
-            .Select(n => BuildElement(n, c.Clef, XAt(n.TickOffset), y, sp)).ToList();
+            .Select(n => BuildElement(n, c.Clef, XAt(n.TickOffset), y, sp, places?[n.Id])).ToList();
         var beams = BuildBeams(elements, sp); // moves the stem ends that tuplets are placed by
         var tuplets = BuildTuplets((measure?.Notes ?? []).OrderBy(n => n.TickOffset).ToList(), elements, y, sp);
         // Dynamics go below the staff, and below any tuplet or low note with its articulation.
@@ -331,8 +336,12 @@ public sealed class LayoutEngine : ILayoutEngine
             int position = e.ChordPositions.Select(p => p.StaffPosition).Append(e.StaffPosition).Min();
             double noteY = (9 - position) / 2.0;
             bool markBelow = e.Articulation != Articulation.None && e.Stem == StemDirection.Up;
+            if (e is { SharesStaff: true, Voice: > 1 }) // its stem and marks point down
+                lowest = Math.Max(lowest, (e.StemEndY - y) / sp + (e.Articulation != Articulation.None ? LowMarkRoom : LowStemRoom));
             lowest = Math.Max(lowest, markBelow ? Math.Max(StaffHeight, noteY) + LowMarkRoom : noteY + LowNoteRoom);
         }
+        foreach (var e in elements.Where(e => e.IsRest && e.StaffPosition < 5))
+            lowest = Math.Max(lowest, (9 - e.StaffPosition) / 2.0 + LowMarkRoom);
         double below = y + Math.Max(StaffHeight + 1.8, lowest) * sp;
 
         return new RenderedMeasure
@@ -370,16 +379,18 @@ public sealed class LayoutEngine : ILayoutEngine
         };
     }
 
-    private static RenderedNoteElement BuildElement(Note note, Clef clef, double x, double y, double sp)
+    private static RenderedNoteElement BuildElement(Note note, Clef clef, double x, double y, double sp, VoicePlace? place)
     {
+        x += (place?.Head ?? 0) * (note.Voice > 1 ? sp : 0);
         // Derived from pitch and clef, so files opened without an editor also draw correctly.
-        int pos = note.Pitch is { } pitch ? PitchToStaffPosition(pitch, clef) : note.IsRest ? 5 : note.StaffPosition;
+        int pos = note.Pitch is { } pitch ? PitchToStaffPosition(pitch, clef) : note.IsRest ? place?.RestPosition ?? 5 : note.StaffPosition;
         var chord = note.ChordNotes.Select(p => PitchToStaffPosition(p, clef)).ToList();
         int high = chord.Append(pos).Max(), low = chord.Append(pos).Min();
         double Y(int p) => y + (9 - p) * sp / 2.0;
 
         bool hasStem = !note.IsRest && note.Duration.Value < NoteValue.Whole;
         var stem = !hasStem ? StemDirection.None
+            : place is not null ? (note.Voice == 1 ? StemDirection.Up : StemDirection.Down)
             : note.Stem is StemDirection.Up or StemDirection.Down && (note.BeamGroup > 0 || chord.Count == 0) ? note.Stem
             : high + low >= 10 ? StemDirection.Down : StemDirection.Up;
         bool up = stem == StemDirection.Up;
@@ -405,6 +416,10 @@ public sealed class LayoutEngine : ILayoutEngine
             DurationTicks    = note.Duration.Ticks,
             IsRest           = note.IsRest,
             InTuplet         = note.TupletGroup is not null,
+            Voice            = note.Voice,
+            SharesStaff      = place is not null,
+            AccidentalShift  = place is null || note.Voice == 1 ? 0 : (place.Head + place.Accidental) * sp,
+            DotShift         = place is null || note.Voice > 1 ? 0 : place.Head * sp,
             NeedsLedgerLines = ledgers > 0 && !note.IsRest,
             LedgerLineCount  = ledgers,
             LedgerLinesAbove = pos > 9,
@@ -486,7 +501,7 @@ public sealed class LayoutEngine : ILayoutEngine
         {
             var members = group.Select(p => p.Second).ToList();
             var sounding = members.Where(e => !e.IsRest).ToList();
-            bool above = sounding.Count(e => e.Stem != StemDirection.Down) * 2 >= sounding.Count;
+            bool above = members[0].SharesStaff ? members[0].Voice == 1 : sounding.Count(e => e.Stem != StemDirection.Down) * 2 >= sounding.Count;
             // One beam over all of them already shows what belongs together.
             bool beamed = members[0].BeamGroup > 0 && members.All(e => !e.IsRest && e.BeamGroup == members[0].BeamGroup);
 
@@ -530,7 +545,7 @@ public sealed class LayoutEngine : ILayoutEngine
         var here = measures.SelectMany((m, i) => m.Elements.Select(e => (Element: e, Index: i)))
             .ToDictionary(t => t.Element.NoteId);
         var order = staff.Measures.OrderBy(m => m.Number)
-            .SelectMany(m => m.Notes.OrderBy(n => n.TickOffset)).ToList();
+            .SelectMany(m => m.Notes).OrderBy(n => n.Voice).ToList(); // each voice from beginning to end
         var known = order.Select(n => n.Id).ToHashSet();
 
         void Curve(Guid from, Guid to, CurveDirection direction, bool tie, int positionOffset = 0)
@@ -540,14 +555,16 @@ public sealed class LayoutEngine : ILayoutEngine
             var anchor = hasStart ? start.Element : end.Element;
             // By convention the curve goes on the notehead side, opposite the stem.
             bool up = direction == CurveDirection.Up ||
-                      (direction == CurveDirection.Auto && anchor.Stem != StemDirection.Up);
+                      (direction == CurveDirection.Auto && (anchor.SharesStaff ? anchor.Voice == 1 : anchor.Stem != StemDirection.Up));
+            // With two voices a slur goes on the stem side, from the ends of the stems.
+            double Base(RenderedNoteElement e) => !tie && e.SharesStaff && e.Stem == (up ? StemDirection.Up : StemDirection.Down) ? e.StemEndY : e.Y;
             double side = up ? -1 : 1;
             double gap = side * sp * (tie ? 0.5 : 0.9) - positionOffset * sp / 2;
             double inset = tie ? NoteHeadRx * sp : 0;
             double x1 = hasStart ? start.Element.X + inset : measures[0].NotesStartX;
             double x2 = hasEnd ? end.Element.X - inset : measures[^1].NotesEndX;
-            double y1 = (hasStart ? start.Element.Y : end.Element.Y) + gap;
-            double y2 = (hasEnd ? end.Element.Y : start.Element.Y) + gap;
+            double y1 = Base(hasStart ? start.Element : end.Element) + gap;
+            double y2 = Base(hasEnd ? end.Element : start.Element) + gap;
             double height = side * Math.Min(sp * (tie ? 0.9 : 2.2), sp * 0.5 + (x2 - x1) * 0.12);
             output[hasStart ? start.Index : 0].Add(new RenderedSlur
             {
@@ -565,7 +582,7 @@ public sealed class LayoutEngine : ILayoutEngine
         for (int i = 0; i + 1 < order.Count; i++)
         {
             var (a, b) = (order[i], order[i + 1]);
-            if (!a.IsTiedTo || a.Pitch is not { } pa || b.Pitch is not { } pb || pa.MidiNumber != pb.MidiNumber) continue;
+            if (a.Voice != b.Voice || !a.IsTiedTo || a.Pitch is not { } pa || b.Pitch is not { } pb || pa.MidiNumber != pb.MidiNumber) continue;
             Curve(a.Id, b.Id, CurveDirection.Auto, tie: true);
             foreach (var p in a.ChordNotes.Where(b.ChordNotes.Contains))
             {

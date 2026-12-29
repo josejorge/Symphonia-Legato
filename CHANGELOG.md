@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.9.0
+Version: 1.10.0
 -->
 # Changelog
 
@@ -16,6 +16,23 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [6.0.0] — 2026-12-28
+
+### Added
+- **Two voices on one staff**, e.g. a melody over held notes in the same hand. Voice buttons **1** and **2** in the
+  palette, or Alt+1 and Alt+2, choose where new notes go; clicking a note changes to its voice. In selection mode the
+  same buttons move the selected notes to the other voice.
+- Clicking above or below a note of the other voice writes on that note's beat, with rests before it.
+- Where both voices are used, voice 1 has its stems up and voice 2 down, rests move out of the way, and noteheads
+  that would collide stand side by side.
+- Playback and the learning mode play both voices. A key that both want at once is pressed once.
+- `.enscore` and MusicXML files keep both voices. Third and fourth voices from other programs join the chords of the
+  first two where they start together; the status bar says how many notes were left out.
+
+### Changed
+- Selecting, copying, pasting, changing lengths, ties and beams work within one voice.
+- `Measure`: `RemainingIn(voice)` replaces `RemainingTicks` and `IsFull`, and `InsertNote` counts within the note's voice.
 
 ## [5.4.0] — 2026-12-28
 

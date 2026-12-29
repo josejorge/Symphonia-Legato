@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.2.0
+// Version: 2.3.0
 
 using System.Globalization;
 using System.Text;
@@ -49,8 +49,8 @@ public sealed class MusicXmlExporter : IScoreExporter
     /// <summary>MusicXML time units per quarter note. Divisible by 3, 5, 7 and 9, so tuplet
     /// lengths are whole numbers, and by 32 for 128th notes.</summary>
     private const int Divisions = 10080;
-    /// <summary>Voices reserved per staff, the numbering other notation programs use (1, 5, 9…).</summary>
-    private const int VoicesPerStaff = 4;
+    /// <summary>Voice numbers reserved per staff, the numbering other notation programs use (1, 5, 9…).</summary>
+    internal const int VoicesPerStaff = 4;
     /// <summary>MusicXML allows slur numbers 1–16 for slurs that overlap.</summary>
     private const int MaxSlurNumber = 16;
     /// <summary>MusicXML states loudness as a percentage of this MIDI velocity.</summary>
@@ -166,8 +166,11 @@ public sealed class MusicXmlExporter : IScoreExporter
             for (int s = 0; s < staves.Count; s++)
             {
                 if (cells[s] is not { } measure) continue;
-                if (written > 0) el.Add(new XElement("backup", new XElement("duration", Div(written))));
-                written = AddStaffContent(el, measure, marks[s], s, staves.Count);
+                for (int voice = 1; voice <= (measure.HasTwoVoices ? Measure.MaxVoices : 1); voice++)
+                {
+                    if (written > 0) el.Add(new XElement("backup", new XElement("duration", Div(written))));
+                    written = AddStaffContent(el, measure, voice, marks[s], s, staves.Count);
+                }
             }
 
             AddBarline(el, "right", lead.EndBarline, lead, EndingEdge(lead, staves[0].GetMeasure(number + 1),
@@ -176,16 +179,17 @@ public sealed class MusicXmlExporter : IScoreExporter
         }
     }
 
-    /// <summary>Writes one staff's notes and markings; returns how many ticks it covered.</summary>
-    private static int AddStaffContent(XElement el, Measure measure, Spans spans, int staffIndex, int staffCount)
+    /// <summary>Writes one voice of a staff, with the staff's markings in the first; returns how many ticks it covered.</summary>
+    private static int AddStaffContent(XElement el, Measure measure, int voice, Spans spans, int staffIndex, int staffCount)
     {
         var where = new object?[]
         {
-            new XElement("voice", staffIndex * VoicesPerStaff + 1),
+            new XElement("voice", staffIndex * VoicesPerStaff + voice),
             staffCount > 1 ? new XElement("staff", staffIndex + 1) : null
         };
 
-        var directions = Directions(measure).OrderBy(d => d.Tick).ToList();
+        var directions = voice == 1 ? Directions(measure).OrderBy(d => d.Tick).ToList() : [];
+        var notes = measure.In(voice);
         int next = 0;
         void WriteDirections(int upTo, int position)
         {
@@ -200,7 +204,7 @@ public sealed class MusicXmlExporter : IScoreExporter
         }
 
         int end = measure.TimeSignature.TicksPerMeasure;
-        if (measure.Notes.Count == 0)
+        if (notes.Count == 0)
         {
             WriteDirections(int.MaxValue, 0);
             el.Add(new XElement("note", new XElement("rest", new XAttribute("measure", "yes")),
@@ -208,7 +212,7 @@ public sealed class MusicXmlExporter : IScoreExporter
             return end;
         }
 
-        foreach (var note in measure.Notes.OrderBy(n => n.TickOffset))
+        foreach (var note in notes)
         {
             WriteDirections(note.TickOffset, note.TickOffset);
             var tuplet = note.TupletGroup is { } group ? measure.TupletOf(group) : [];
@@ -220,7 +224,7 @@ public sealed class MusicXmlExporter : IScoreExporter
             }
             else el.Add(BuildNote(note, null, false, spans, where, edge));
         }
-        int tick0 = measure.UsedTicks;
+        int tick0 = measure.UsedIn(voice);
         WriteDirections(int.MaxValue, tick0);
         // An unfinished measure still has to last its full length for other programs.
         if (tick0 < end) el.Add(new XElement("forward", new XElement("duration", Div(end - tick0)), where));
@@ -259,7 +263,7 @@ public sealed class MusicXmlExporter : IScoreExporter
     /// <summary>Resolves which notes start and stop a slur or tie, across bar lines.</summary>
     private static Spans CollectSpans(Staff staff)
     {
-        var order = staff.Measures.OrderBy(m => m.Number).SelectMany(m => m.Notes.OrderBy(n => n.TickOffset)).ToList();
+        var order = staff.Measures.OrderBy(m => m.Number).SelectMany(m => m.Notes).ToList(); // as they are written
         var index = order.Select((n, i) => (n.Id, i)).ToDictionary(t => t.Id, t => t.i);
 
         var slurs = new List<(Guid Note, XElement Element)>();
@@ -281,10 +285,11 @@ public sealed class MusicXmlExporter : IScoreExporter
 
         HashSet<Guid> starts = [], stops = [];
         var neighbours = new Dictionary<Guid, IReadOnlySet<int>>();
-        for (int i = 0; i + 1 < order.Count; i++)
+        var voices = order.OrderBy(n => n.Voice).ToList(); // a tie goes to the next note of the same voice
+        for (int i = 0; i + 1 < voices.Count; i++)
         {
-            var (a, b) = (order[i], order[i + 1]);
-            if (!a.IsTiedTo || a.Pitch is not { } pa || b.Pitch is not { } pb || pa.MidiNumber != pb.MidiNumber) continue;
+            var (a, b) = (voices[i], voices[i + 1]);
+            if (a.Voice != b.Voice || !a.IsTiedTo || a.Pitch is not { } pa || b.Pitch is not { } pb || pa.MidiNumber != pb.MidiNumber) continue;
             starts.Add(a.Id);
             stops.Add(b.Id);
             neighbours[a.Id] = b.ChordNotes.Append(pb).Select(p => p.MidiNumber).ToHashSet();

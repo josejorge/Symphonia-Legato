@@ -83,7 +83,8 @@ and move notable completions into `CHANGELOG.md`.
 ## Notation rendering
 - [x] Real music font: Leland, a SMuFL font (5.0.0). Palette buttons still use drawn icons.
 - [ ] Proper beam slanting and cross-staff beaming.
-- [ ] Multi-voice (independent voices on one staff).
+- [x] Two independent voices on one staff (6.0.0).
+- [ ] MIDI import into two voices.
 - [ ] Grace notes, tremolos, ornaments rendering.
 - [ ] Rehearsal marks. (Repeat endings: done in 5.0.0.)
 

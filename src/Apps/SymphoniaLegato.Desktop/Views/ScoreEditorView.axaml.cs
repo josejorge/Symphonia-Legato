@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.3.0
+// Version: 1.3.1
 
 using System.ComponentModel;
 using Avalonia.Controls;
@@ -70,7 +70,7 @@ public sealed partial class ScoreEditorView : UserControl
             return;
         }
         vm.EnterNoteAtPosition(e.StaffId, e.MeasureNumber, e.StaffPosition, e.Clef, e.KeySignature,
-            e.InsertIndex, e.ChordNoteId);
+            e.InsertIndex, e.ChordNoteId, e.Beat);
     }
 
     // Auto-scroll vertically so the playback cursor stays comfortably in view.

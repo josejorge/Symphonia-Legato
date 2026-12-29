@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 namespace SymphoniaLegato.Core.Models;
 
@@ -37,18 +37,18 @@ public static class NoteSequencer
         return result;
     }
 
-    /// <summary>Adds rests until the measure is filled up to <paramref name="tick"/>.</summary>
-    public static void PadTo(Measure measure, int tick)
+    /// <summary>Adds rests until a voice is filled up to <paramref name="tick"/>.</summary>
+    public static void PadTo(Measure measure, int tick, int voice = 1)
     {
-        foreach (var duration in Decompose(tick - measure.UsedTicks))
-            measure.AddNote(new Note { Duration = duration });
+        foreach (var duration in Decompose(tick - measure.UsedIn(voice)))
+            measure.AddNote(new Note { Voice = voice, Duration = duration });
     }
 
     /// <summary>The same sound again, to be tied to from <paramref name="note"/>. Articulation,
     /// fingering and lyrics belong to the first piece only.</summary>
     public static Note Continuation(Note note)
     {
-        var next = new Note { Pitch = note.Pitch, Duration = note.Duration, Velocity = note.Velocity, Hand = note.Hand };
+        var next = new Note { Voice = note.Voice, Pitch = note.Pitch, Duration = note.Duration, Velocity = note.Velocity, Hand = note.Hand };
         next.ChordNotes.AddRange(note.ChordNotes);
         return next;
     }
@@ -58,8 +58,8 @@ public static class NoteSequencer
     /// <returns>The last tied piece, or null if the length is too short to write.</returns>
     public static Note? Place(Measure measure, Note note, int start, int end)
     {
-        PadTo(measure, start);
-        var pieces = Decompose(end - Math.Max(start, measure.UsedTicks));
+        PadTo(measure, start, note.Voice);
+        var pieces = Decompose(end - Math.Max(start, measure.UsedIn(note.Voice)));
         if (pieces.Count == 0) return null;
 
         bool tiedOnwards = note.IsTiedTo;

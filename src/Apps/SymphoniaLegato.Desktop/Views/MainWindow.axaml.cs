@@ -5,7 +5,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 2.1.1
+// Version: 2.1.2
 
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -365,6 +365,8 @@ public sealed partial class MainWindow : Window
     {
         Key.Up   => Run(() => editor.MoveStaff(-1)),
         Key.Down => Run(() => editor.MoveStaff(1)),
+        Key.D1 or Key.NumPad1 => Run(() => editor.SelectVoiceCommand.Execute("1")),
+        Key.D2 or Key.NumPad2 => Run(() => editor.SelectVoiceCommand.Execute("2")),
         _ => false
     };
 

@@ -8,9 +8,8 @@ that misbehaves), not missing features.
 
 ## Editing
 
-- No drag-to-edit, cut/copy/paste or multi-note selection, so Transpose works only on the
-  whole score.
-- One voice per staff, and no grace notes. Tuplets cannot contain other tuplets.
+- No drag-to-edit, and Transpose works only on the whole score.
+- At most two voices per staff, and no grace notes. A selection stays in one voice. Tuplets cannot contain other tuplets.
 
 ## Playback
 
@@ -21,14 +20,15 @@ that misbehaves), not missing features.
 
 ## Notation rendering
 
-- Unicode glyphs rather than a real music font (SMuFL/Bravura): readable, not engraving quality.
+- Accidentals of one chord stand in a single column, so those a third apart nearly touch.
+- A beam and a tie or slur of the other voice can cross; only noteheads, rests, dots and accidentals make room.
 - No cross-staff beaming.
 
 ## Import/export
 
-- Files from other programs are simplified to what the editor can hold: extra voices that do
+- Files from other programs are simplified to what the editor can hold: third and fourth voices that do
   not line up and grace notes are left out, and incomplete or nested tuplets are rounded. The status bar says so.
-- Triplets in MIDI files are fitted to plain note values.
+- Triplets in MIDI files are fitted to plain note values, and overlapping notes are shortened: MIDI import uses one voice.
 - MIDI drum tracks are left out.
 
 ## App / UX

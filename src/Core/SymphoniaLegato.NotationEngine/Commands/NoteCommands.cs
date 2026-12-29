@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.1.0
+// Version: 2.2.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -18,7 +18,7 @@ internal sealed class AddNoteCommand(Guid staffId, int measureNumber, Note note,
     public void Execute(Score score)
     {
         var measure = FindMeasure(score);
-        measure?.InsertNote(index ?? measure.Notes.Count, note);
+        measure?.InsertNote(index ?? int.MaxValue, note);
     }
 
     public void Undo(Score score)
@@ -46,10 +46,10 @@ internal sealed class DeleteNoteCommand(Guid staffId, int measureNumber, Guid no
     {
         var measure = FindMeasure(score);
         if (measure is null) return;
-        _index = measure.Notes.FindIndex(n => n.Id == noteId);
-        _deletedNote = _index >= 0 ? measure.Notes[_index] : null;
+        _deletedNote = measure.Notes.Find(n => n.Id == noteId);
         if (_deletedNote is null) return;
-        measure.Notes.RemoveAt(_index);
+        _index = measure.In(_deletedNote.Voice).IndexOf(_deletedNote);
+        measure.Notes.Remove(_deletedNote);
         measure.RecalculateOffsets(); // close the gap
     }
 

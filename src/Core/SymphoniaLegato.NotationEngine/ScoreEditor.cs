@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.2.0
+// Version: 2.3.0
 
 using Microsoft.Extensions.Logging;
 using SymphoniaLegato.Core.Models;
@@ -96,7 +96,7 @@ public sealed partial class ScoreEditor
     public void AddNote(Guid staffId, int measureNumber, Note note) =>
         Execute(new AddNoteCommand(staffId, measureNumber, note));
 
-    /// <summary>Inserts a note before position <paramref name="index"/> in the measure.</summary>
+    /// <summary>Inserts a note before position <paramref name="index"/> of its voice in the measure.</summary>
     public void InsertNote(Guid staffId, int measureNumber, int index, Note note) =>
         Execute(new AddNoteCommand(staffId, measureNumber, note, index));
 
@@ -142,25 +142,21 @@ public sealed partial class ScoreEditor
         if (note.TickOffset + duration.Ticks > measure.TimeSignature.TicksPerMeasure) return null;
         var changed = note.Copy(keepId: true);
         changed.Duration = duration;
-        var writer = new PassageWriter(staff, measureNumber, note.TickOffset, [changed]);
+        var writer = new PassageWriter(staff, note.Voice, measureNumber, note.TickOffset, [changed]);
         Execute(new RewriteMeasuresCommand(staffId, $"Change {note} to {duration}", writer.Contents));
         return writer.Replaced;
     }
 
-    /// <summary>Writes a copied passage over a staff from a beat, adding measures at the end
+    /// <summary>Writes a copied passage over one voice of a staff from a beat, adding measures at the end
     /// if it needs them. Nothing is pasted where that would cut a tuplet in two.</summary>
     /// <returns>The pasted notes and rests in order (none if refused), and how many notes they replaced.</returns>
-    public (IReadOnlyList<Guid> Pasted, int Replaced) Paste(Guid staffId, int measureNumber, int tick, Passage passage)
+    public (IReadOnlyList<Guid> Pasted, int Replaced) Paste(Guid staffId, int measureNumber, int tick, Passage passage, int voice = 1)
     {
         if (FindStaff(staffId) is not { } staff) return ([], 0);
         var (notes, slurs) = passage.Instantiate();
-        var writer = new PassageWriter(staff, measureNumber, tick, notes);
+        var writer = new PassageWriter(staff, voice, measureNumber, tick, notes);
         if (writer.SplitsTuplet) return ([], 0);
-        foreach (var slur in slurs)
-        {
-            slur.StartMeasure = writer.MeasureOf[slur.StartNoteId];
-            slur.EndMeasure   = writer.MeasureOf[slur.EndNoteId];
-        }
+        PlaceSlurs(slurs, writer);
         Execute(new RewriteMeasuresCommand(staffId, $"Paste {passage.NoteCount} note(s)", writer.Contents, slurs));
         return (writer.Written, writer.Replaced);
     }

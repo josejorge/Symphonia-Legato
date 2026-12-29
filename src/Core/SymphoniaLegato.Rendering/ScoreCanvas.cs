@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.2.0
+// Version: 3.3.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -28,17 +28,19 @@ public sealed class NoteClickedEventArgs(Guid noteId, int measureNumber, Guid st
 public sealed class StaffPositionClickedEventArgs(
     Guid staffId, int measureNumber, int staffPosition,
     Clef clef, KeySignature keySignature, int insertIndex = int.MaxValue, Guid? chordNoteId = null,
-    bool extend = false) : EventArgs
+    bool extend = false, int? beat = null) : EventArgs
 {
     public Guid StaffId { get; } = staffId;
     public int MeasureNumber { get; } = measureNumber;
     public int StaffPosition { get; } = staffPosition;
     public Clef Clef { get; } = clef;
     public KeySignature KeySignature { get; } = keySignature;
-    /// <summary>How many existing notes lie left of the click — where a new note belongs.</summary>
+    /// <summary>How many notes of the entry voice lie left of the click — where a new note belongs.</summary>
     public int InsertIndex { get; } = insertIndex;
-    /// <summary>Set when the click is straight above or below a note: add to its chord.</summary>
+    /// <summary>Set when the click is straight above or below a note of the entry voice: add to its chord.</summary>
     public Guid? ChordNoteId { get; } = chordNoteId;
+    /// <summary>Tick in the measure, when the click is straight above or below a note of the other voice.</summary>
+    public int? Beat { get; } = beat;
     /// <summary>Shift was held: extend the selection up to here instead of writing a note.</summary>
     public bool Extend { get; } = extend;
 }
@@ -98,6 +100,10 @@ public sealed class ScoreCanvas : Control
     /// <summary>Measures shaded because they are being looped.</summary>
     public static readonly StyledProperty<LoopRange?> LoopProperty = AvaloniaProperty.Register<ScoreCanvas, LoopRange?>(nameof(Loop));
     public LoopRange? Loop { get => GetValue(LoopProperty); set => SetValue(LoopProperty, value); }
+
+    /// <summary>The voice new notes go into.</summary>
+    public static readonly StyledProperty<int> EntryVoiceProperty = AvaloniaProperty.Register<ScoreCanvas, int>(nameof(EntryVoice), 1);
+    public int EntryVoice { get => GetValue(EntryVoiceProperty); set => SetValue(EntryVoiceProperty, value); }
 
     // ── Events ────────────────────────────────────────────────────────
 
@@ -540,7 +546,7 @@ public sealed class ScoreCanvas : Control
     /// <summary>What lies under a point of the sheet. <c>Element</c> is set only when the
     /// point is on an existing notehead or rest.</summary>
     private sealed record Hit(RenderedStaff Staff, RenderedMeasure Measure, int StaffPosition, double X,
-        double PageY, int InsertIndex, RenderedNoteElement? Element, Guid? ChordNoteId);
+        double PageY, int InsertIndex, RenderedNoteElement? Element, Guid? ChordNoteId, int? Beat = null);
 
     // Reach of a staff above and below its lines: enough for four ledger lines.
     private const double StaffReach = 5.5;
@@ -556,7 +562,7 @@ public sealed class ScoreCanvas : Control
         return null;
     }
 
-    private static Hit? HitTestPage(RenderedPage page, Point pos, double pageY)
+    private Hit? HitTestPage(RenderedPage page, Point pos, double pageY)
     {
         // Existing notes win, even where the reach of two staves overlaps.
         var staves = page.Systems.SelectMany(s => s.Staves).Where(s => s.Measures.Count > 0).ToList();
@@ -579,16 +585,19 @@ public sealed class ScoreCanvas : Control
         var hit = nearest.Measures.Last(m => pos.X >= m.X);
         int position = YToStaffPosition(pos.Y, nearest.Y, space);
         // Straight above or below a note means "same beat": build a chord, or fill a tuplet's rest.
-        var column = hit.Elements.FirstOrDefault(e => (!e.IsRest || e.InTuplet) && Math.Abs(e.X - pos.X) < space * 0.75);
-        int index = hit.Elements.Count(e => e.X < pos.X);
-        double x = column?.X ?? Math.Max(pos.X, hit.NotesStartX + space);
-        return new Hit(nearest, hit, position, x, pageY, index, null, column?.NoteId);
+        // Over a note of the other voice it means its beat.
+        bool Here(RenderedNoteElement e) => Math.Abs(e.X - pos.X) < space * 0.75;
+        var column = hit.Elements.FirstOrDefault(e => e.Voice == EntryVoice && (!e.IsRest || e.InTuplet) && Here(e));
+        var other = column is null ? hit.Elements.FirstOrDefault(e => e.Voice != EntryVoice && Here(e)) : null;
+        int index = hit.Elements.Count(e => e.Voice == EntryVoice && e.X < pos.X);
+        double x = (column ?? other)?.X ?? Math.Max(pos.X, hit.NotesStartX + space);
+        return new Hit(nearest, hit, position, x, pageY, index, null, column?.NoteId, other?.TickOffset);
     }
 
     private static bool IsOnElement(RenderedNoteElement el, RenderedStaff staff, Point pos, double sp)
     {
-        if (el.IsRest) // drawn in the middle of the staff, taller than a notehead
-            return Math.Abs(pos.X - el.X) < sp && Math.Abs(pos.Y - (staff.Y + staff.Height / 2)) < sp * 1.5;
+        if (el.IsRest) // taller than a notehead
+            return Math.Abs(pos.X - el.X) < sp && Math.Abs(pos.Y - el.Y) < sp * 1.5;
 
         // Half a step vertically, so neighbouring lines and spaces stay clickable.
         bool On(double x, double y) => Math.Abs(pos.X - x) < sp * 0.75 && Math.Abs(pos.Y - y) < sp * 0.25;
@@ -629,7 +638,7 @@ public sealed class ScoreCanvas : Control
         };
         StaffPositionClicked?.Invoke(this, new StaffPositionClickedEventArgs(
             hit.Staff.StaffId, hit.Measure.MeasureNumber, hit.StaffPosition,
-            clef, hit.Measure.KeySignature, hit.InsertIndex, hit.ChordNoteId, extend));
+            clef, hit.Measure.KeySignature, hit.InsertIndex, hit.ChordNoteId, extend, hit.Beat));
     }
 
     /// <summary>Canvas rectangle around a note's staff column, for scrolling it into view.</summary>
