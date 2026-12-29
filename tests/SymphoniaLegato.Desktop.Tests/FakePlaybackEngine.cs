@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using SymphoniaLegato.Core.Interfaces;
 using SymphoniaLegato.Core.Models;
@@ -23,9 +23,7 @@ public sealed class FakePlaybackEngine : IPlaybackEngine
     public TimeSpan Position { get; private set; }
     public TimeSpan Duration => TimeSpan.FromSeconds(10);
     public double TempoMultiplier { get; set; } = 1;
-    public bool IsLooping { get; set; }
-    public TimeSpan LoopStart { get; set; }
-    public TimeSpan LoopEnd { get; set; }
+    public LoopRange? Loop { get; set; }
     public bool MetronomeEnabled { get; set; }
     public bool CountInEnabled { get; set; }
 

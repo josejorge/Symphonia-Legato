@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using FluentAssertions;
 using SymphoniaLegato.Core.Models;
@@ -58,4 +58,22 @@ public sealed class PlaybackOrderTests
 
     [Fact]
     public void AnEmptyScore_HasNothingToPlay() => PlaybackOrder.Of(new Score()).Steps.Should().BeEmpty();
+
+    [Fact]
+    public void ASection_IsWhenItsMeasuresArePlayed()
+    {
+        var order = Play("", "", "", "");
+        order.Section(new LoopRange(2, 3)).Should().Be((Bar, 3 * Bar));
+        order.Section(new LoopRange(9, 9)).Should().BeNull();
+    }
+
+    [Fact]
+    public void ASection_KeepsTheRepeatsInsideIt_ButNotThoseThatLeadOut()
+    {
+        // 1 2 3 2 3 4
+        var order = Play("", "|:", ":|", "");
+        order.Section(new LoopRange(2, 3)).Should().Be((Bar, 5 * Bar));
+        order.Section(new LoopRange(3, 3)).Should().Be((2 * Bar, 3 * Bar));
+        order.Section(new LoopRange(3, 4)).Should().Be((2 * Bar, 6 * Bar), "the way from 3 to 4 goes back over the repeat");
+    }
 }

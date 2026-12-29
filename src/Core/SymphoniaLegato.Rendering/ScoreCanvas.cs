@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.1.1
+// Version: 3.2.0
 
 using Avalonia;
 using Avalonia.Controls;
@@ -95,6 +95,10 @@ public sealed class ScoreCanvas : Control
     /// <summary>Absolute domain tick of the playback cursor; &lt; 0 hides it.</summary>
     public double PlaybackTick { get => GetValue(PlaybackTickProperty); set => SetValue(PlaybackTickProperty, value); }
 
+    /// <summary>Measures shaded because they are being looped.</summary>
+    public static readonly StyledProperty<LoopRange?> LoopProperty = AvaloniaProperty.Register<ScoreCanvas, LoopRange?>(nameof(Loop));
+    public LoopRange? Loop { get => GetValue(LoopProperty); set => SetValue(LoopProperty, value); }
+
     // ── Events ────────────────────────────────────────────────────────
 
     public event EventHandler<NoteClickedEventArgs>? NoteClicked;
@@ -142,6 +146,8 @@ public sealed class ScoreCanvas : Control
 
     private static readonly IBrush SelectionHalo    = new SolidColorBrush(Color.FromArgb(70, 30, 110, 215));
     private static readonly IBrush CurrentMeasureBrush = new SolidColorBrush(Color.FromArgb(28, 0, 122, 204));
+    private static readonly IBrush LoopBandBrush    = new SolidColorBrush(Color.FromArgb(46, 240, 170, 20));
+    private static readonly Pen    LoopEdgePen      = new(new SolidColorBrush(Color.FromRgb(214, 140, 0)), 2.5);
     private static readonly IBrush GhostBrush       = new SolidColorBrush(Color.FromArgb(110, 0, 122, 204));
 
     private static readonly Typeface MusicTypeface  = new(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
@@ -164,6 +170,7 @@ public sealed class ScoreCanvas : Control
         PlaybackTickProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.OnPlaybackTickChanged());
         CurrentMeasureProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         CurrentStaffIdProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
+        LoopProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         IsEntryModeProperty.Changed.AddClassHandler<ScoreCanvas>((s, _) => s.InvalidateVisual());
         Focusable = true; // clicking the sheet takes focus back from toolbar buttons
         this.AddHandler(PointerPressedEvent, OnPointerPressed);
@@ -323,8 +330,23 @@ public sealed class ScoreCanvas : Control
     private static FormattedText Text(string text, Typeface face, double size, IBrush brush) =>
         new(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush);
 
+    /// <summary>Shades the looped measures, with a line where the loop begins and ends.</summary>
+    private void DrawLoop(DrawingContext ctx, RenderedSystem system)
+    {
+        if (Loop is not { } loop || system.Staves.Count == 0) return;
+        var inside = system.Staves[0].Measures.Where(m => m.MeasureNumber >= loop.First && m.MeasureNumber <= loop.Last).ToList();
+        if (inside.Count == 0) return;
+        double reach = system.Staves[0].Height / 4.0 * 1.5; // as far as the playback band
+        double top = system.Staves[0].Y - reach, bottom = system.Staves[^1].Y + system.Staves[^1].Height + reach;
+        double left = inside[0].X, right = inside[^1].X + inside[^1].Width;
+        ctx.FillRectangle(LoopBandBrush, new Rect(left, top, right - left, bottom - top));
+        if (inside[0].MeasureNumber == loop.First) ctx.DrawLine(LoopEdgePen, new Point(left, top), new Point(left, bottom));
+        if (inside[^1].MeasureNumber == loop.Last) ctx.DrawLine(LoopEdgePen, new Point(right, top), new Point(right, bottom));
+    }
+
     private void DrawSystem(DrawingContext ctx, RenderedSystem system)
     {
+        DrawLoop(ctx, system);
         // A line down the left edge ties the staves (e.g. both piano hands) together.
         if (system.Staves.Count > 1)
         {

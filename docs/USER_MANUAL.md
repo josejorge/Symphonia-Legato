@@ -118,9 +118,19 @@ Use the **playback toolbar** (or Space/Escape) to control playback.
 
 - **Play / Pause / Stop / Rewind**: standard transport controls.
 - **Tempo multiplier**: drag the slider to speed up or slow down (25%–400%).
-- **Loop** (↻): enable looping.
+- **Loop** (↻ or L): play measures over and over. See "Practise a few measures".
 - **Metronome** (🥁): when on, an audible click sounds on every beat during playback.
 - **Count-in** (⏱): when on, one bar of clicks plays before playback starts.
+
+### Practise a few measures
+
+1. Click the first note, then Shift+click the last one.
+2. Press **Loop** (or L). Their measures are shaded on the sheet.
+3. Press Play, or **Wait for me** to go at your own pace.
+
+The two boxes next to the button change the first and last measure, even while playing. With no notes selected, the loop
+takes the measures you used last, or the whole piece. Slow it down with **Speed**; turn on **Count-in** to get a
+bar of clicks before every round. Press Loop again to stop looping.
 
 ### Playback indicator
 

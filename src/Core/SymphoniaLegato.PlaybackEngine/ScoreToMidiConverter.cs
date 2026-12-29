@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.2.0
+// Version: 2.3.0
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -25,7 +25,11 @@ public sealed class ScoreToMidiConverter
 
     public ScoreToMidiConverter(ILogger<ScoreToMidiConverter> logger) => _logger = logger;
 
-    public MidiFile Convert(Score score, bool includeMetronome = false, bool includeCountIn = false)
+    /// <summary>Writes the performance out as MIDI. With a section (in played ticks), only that
+    /// stretch, cut exactly at its ends so that it can be looped: nothing sounds beyond it and
+    /// silence at the end counts.</summary>
+    public MidiFile Convert(Score score, bool includeMetronome = false, bool includeCountIn = false,
+        (int Start, int End)? section = null)
     {
         var file = new MidiFile { TimeDivision = new TicksPerQuarterNoteTimeDivision(MidiPPQ) };
 
@@ -36,25 +40,30 @@ public sealed class ScoreToMidiConverter
         // Count-in: the music starts one bar later and that bar gets its own clicks. It is
         // part of the file, so it is as precise as the piece itself. Only the notes move:
         // delaying the tempo event too would play the clicks at MIDI's default 120 BPM.
-        var firstMeter = FirstTimeSignature(score);
+        var order = PlaybackOrder.Of(score);
+        var firstMeter = section is { } s0 ? order.StepAt(s0.Start)?.Meter ?? FirstTimeSignature(score) : FirstTimeSignature(score);
         int musicStart = includeCountIn ? firstMeter.TicksPerMeasure : 0;
 
         // Repeats are written out: MIDI has no repeat signs.
-        var order = PlaybackOrder.Of(score);
         int index = 0;
         foreach (var staff in score.Parts.SelectMany(p => p.Staves))
         {
             bool effectivelyMuted = staff.IsMuted || (anySolo && !staff.IsSolo);
-            file.Chunks.Add(BuildTrack(staff, order, ChannelFor(index), effectivelyMuted, musicStart,
+            file.Chunks.Add(BuildTrack(staff, order, ChannelFor(index), effectivelyMuted, musicStart, section,
                 index == 0 ? score.InitialTempo : null));
             index++;
         }
 
         // Clicks are baked into the file: far tighter than firing them from a UI timer.
         if (includeMetronome)
-            file.Chunks.Add(BuildClickTrack(order.Steps.Select(s => s.Meter), musicStart));
+            file.Chunks.Add(BuildClickTrack(order.Steps
+                .Where(s => section is not { } part || (s.PlayedStart >= part.Start && s.PlayedStart < part.End))
+                .Select(s => s.Meter), musicStart));
         if (includeCountIn)
             file.Chunks.Add(BuildClickTrack([firstMeter], 0));
+
+        if (section is { } cut) // a silent event that makes the file last until the last bar line
+            file.Chunks.Add(new TrackChunk(new MarkerEvent("Loop end") { DeltaTime = DomainToMidi(musicStart + cut.End - cut.Start) }));
 
         _logger.LogDebug("Converted score '{Title}' to MIDI ({Tracks} tracks)", score.Title, file.Chunks.Count);
         return file;
@@ -62,12 +71,11 @@ public sealed class ScoreToMidiConverter
 
     /// <summary>Real-time length of the count-in <see cref="Convert"/> would prepend for this
     /// score — the caller (playback engine) needs this to shift a "play from here" seek target
-    /// by the same amount, since the whole file gets pushed later by one bar.</summary>
-    public static TimeSpan ComputeCountInDuration(Score score)
+    /// by the same amount, since the whole file gets pushed later by one bar. The bar has the
+    /// given meter, or that of the first measure.</summary>
+    public static TimeSpan ComputeCountInDuration(Score score, SymphoniaLegato.Core.Models.TimeSignature? meter = null)
     {
-        var firstTs = score.Parts.SelectMany(p => p.Staves)
-            .SelectMany(s => s.Measures).OrderBy(m => m.Number)
-            .FirstOrDefault()?.TimeSignature ?? score.InitialTimeSignature;
+        var firstTs = meter ?? FirstTimeSignature(score);
         double bpm = Math.Max(1, score.InitialTempo);
         int beats = Math.Max(1, firstTs.Numerator);
         double beatSeconds = 60.0 / bpm * (4.0 / Math.Max(1, firstTs.Denominator));
@@ -130,7 +138,8 @@ public sealed class ScoreToMidiConverter
         return ToTrack([], events, PercussionChannel);
     }
 
-    private static TrackChunk BuildTrack(Staff staff, PlaybackOrder order, int channel, bool effectivelyMuted, int start, int? bpm)
+    private static TrackChunk BuildTrack(Staff staff, PlaybackOrder order, int channel, bool effectivelyMuted, int start,
+        (int Start, int End)? section, int? bpm)
     {
         var ch = (FourBitNumber)channel;
         var setup = new List<MidiEvent>();
@@ -140,8 +149,9 @@ public sealed class ScoreToMidiConverter
         setup.Add(new ControlChangeEvent((SevenBitNumber)10, (SevenBitNumber)(byte)staff.Pan) { Channel = ch });
 
         var events = new List<(int, bool, ChannelEvent)>();
-        foreach (var note in Performance.Of(staff, order))
-            AddNote(events, start + note.Start, start + note.End, note.Midi, effectivelyMuted ? 0 : note.Velocity);
+        var (from, to) = section ?? (0, int.MaxValue);
+        foreach (var note in Performance.Of(staff, order).Where(n => n.End > from && n.Start < to))
+            AddNote(events, start + Math.Max(note.Start, from) - from, start + Math.Min(note.End, to) - from, note.Midi, effectivelyMuted ? 0 : note.Velocity);
         return ToTrack(setup, events, channel);
     }
 

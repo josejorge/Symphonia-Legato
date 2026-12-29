@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using SymphoniaLegato.Core.Interfaces;
@@ -42,12 +42,16 @@ public sealed partial class PianoKeyboardViewModel
     /// <summary>Moves the cursor on the sheet to a position on the paper.</summary>
     public Action<double>? ShowPosition { get; set; }
     public Func<Task>? StopPlayback { get; set; }
+    /// <summary>The measures being practised over and over, or null.</summary>
+    public Func<LoopRange?>? Loop { get; set; }
 
     // ── What is being learned ─────────────────────────────────────────
 
     private PlaybackOrder? _order;
     private List<PerformedNote> _notes = [];
     private double _tempo = 120;
+    /// <summary>The looped stretch in played ticks, or null.</summary>
+    private (int Start, int End)? _section;
 
     private bool Practised(PerformedNote n) => HandChoice == 0 || n.Hand == (HandChoice == 1 ? Hand.Right : Hand.Left);
 
@@ -57,6 +61,7 @@ public sealed partial class PianoKeyboardViewModel
         if (ScoreProvider?.Invoke() is not { } score) { (_order, _notes) = (null, []); return; }
         _order = PlaybackOrder.Of(score);
         _notes = Performance.Of(score, _order);
+        _section = Loop?.Invoke() is { } range ? _order.Section(range) : null;
         _tempo = Math.Max(1, score.InitialTempo);
         if (_notes.Count == 0) return;
         const int semitones = 12, maxOctaves = 8;
@@ -98,6 +103,13 @@ public sealed partial class PianoKeyboardViewModel
         else if (IsLearning) ReadScore();
     }
 
+    /// <summary>The looped measures changed: practise from their beginning.</summary>
+    public void OnLoopChanged()
+    {
+        if (IsLearning) ReadScore();
+        if (WaitForMe) BeginWaiting(_section is { } s && (_position < s.Start || _position >= s.End) ? s.Start : _position);
+    }
+
     /// <summary>A different score was opened.</summary>
     public void OnScoreReplaced()
     {
@@ -114,10 +126,13 @@ public sealed partial class PianoKeyboardViewModel
         double tick = time.TotalSeconds * _tempo / 60 * TicksPerQuarter;
         var mine = _notes.Where(Practised).ToList();
         Light(mine.Where(n => tick >= n.Start && tick < n.End - Math.Min(ReleaseTicks, (n.End - n.Start) / 4)),
-            NotesAt(mine, mine.FirstOrDefault(n => n.Start > tick)?.Start));
+            NotesAt(mine, (mine.FirstOrDefault(n => n.Start > tick && InLoop(n.Start))
+                ?? (_section is null ? null : mine.FirstOrDefault(n => InLoop(n.Start))))?.Start)); // round again
     }
 
     private static IEnumerable<PerformedNote> NotesAt(IEnumerable<PerformedNote> notes, int? start) => notes.Where(n => n.Start == start);
+
+    private bool InLoop(int start) => _section is not { } s || (start >= s.Start && start < s.End);
 
     // ── Waiting ───────────────────────────────────────────────────────
 
@@ -127,6 +142,8 @@ public sealed partial class PianoKeyboardViewModel
     private double _position; // played ticks
     private readonly HashSet<int> _pressed = [];
     private int _wrongKeys;
+    private int _round = 1;
+    private int _wrongLastRound;
     private CancellationTokenSource? _otherHand;
 
     partial void OnWaitForMeChanged(bool value)
@@ -146,7 +163,7 @@ public sealed partial class PianoKeyboardViewModel
         IsLearning = true;
         double start = StartTick?.Invoke() ?? 0; // stopping playback forgets it
         if (_engine.State != PlaybackState.Stopped && StopPlayback is { } stop) await stop();
-        _wrongKeys = 0;
+        (_wrongKeys, _round) = (0, 1);
         ReadScore();
         BeginWaiting(_order?.ToPlayed(start) ?? 0);
     }
@@ -162,8 +179,9 @@ public sealed partial class PianoKeyboardViewModel
         ReadScore();
         _otherHand?.Cancel();
         _pressed.Clear();
-        _steps = _notes.Where(Practised).Select(n => n.Start).Distinct().Order().ToList();
+        _steps = _notes.Where(Practised).Select(n => n.Start).Where(InLoop).Distinct().Order().ToList();
         _step = _steps.FindIndex(s => s >= from);
+        if (_step < 0 && _section is not null && _steps.Count > 0) _step = 0;
         if (_step >= 0) { ShowStep(); return; }
         WaitForMe = false;
         Hint = _steps.Count == 0 ? "There are no notes to practise for this hand." : FollowHint;
@@ -175,11 +193,13 @@ public sealed partial class PianoKeyboardViewModel
         _position = _steps[_step];
         var wanted = NotesAt(_notes, _steps[_step]).Where(Practised).ToList();
         var left = wanted.Where(n => !_pressed.Contains(n.Midi)).ToList();
-        var next = _step + 1 < _steps.Count ? NotesAt(_notes, _steps[_step + 1]).Where(Practised) : [];
+        int? following = _step + 1 < _steps.Count ? _steps[_step + 1] : _section is null ? null : _steps[0];
+        var next = NotesAt(_notes, following).Where(Practised);
         Light(left, next);
         ShowPosition?.Invoke(order.ToWritten(_position));
         int measure = order.StepAt(_position)?.MeasureNumber ?? 1;
-        Hint = $"Measure {measure}, step {_step + 1} of {_steps.Count}: press {string.Join(" + ", left.Select(n => Pitch.FromMidi(n.Midi)))}";
+        string round = _round == 1 ? "" : $"Round {_round} ({WrongKeys(_wrongLastRound)} last time). ";
+        Hint = $"{round}Measure {measure}, step {_step + 1} of {_steps.Count}: press {string.Join(" + ", left.Select(n => Pitch.FromMidi(n.Midi)))}";
     }
 
     /// <summary>The learner pressed a key while the music waits. Chords can be pressed one
@@ -199,21 +219,24 @@ public sealed partial class PianoKeyboardViewModel
         if (!_pressed.IsSupersetOf(wanted)) { ShowStep(); return; }
 
         _pressed.Clear();
-        int from = _steps[_step], to = ++_step < _steps.Count ? _steps[_step] : int.MaxValue;
+        int from = _steps[_step], to = ++_step < _steps.Count ? _steps[_step] : _section?.End ?? int.MaxValue;
         _otherHand?.Cancel();
-        if (to != int.MaxValue) ShowStep();
+        if (_step < _steps.Count) ShowStep();
+        else if (_section is not null) // the loop begins again
+        {
+            (_wrongLastRound, _wrongKeys, _step) = (_wrongKeys, 0, 0);
+            _round++;
+            ShowStep();
+        }
         else
         {
             WaitForMe = false;
-            Hint = _wrongKeys switch
-            {
-                0 => "Finished, without a single wrong key. Bravo!",
-                1 => "Finished, with 1 wrong key.",
-                _ => $"Finished, with {_wrongKeys} wrong keys."
-            };
+            Hint = _wrongKeys == 0 ? "Finished, without a single wrong key. Bravo!" : $"Finished, with {WrongKeys(_wrongKeys)}.";
         }
         _ = PlayOtherHandAsync(from, to, (_otherHand = new CancellationTokenSource()).Token);
     }
+
+    private static string WrongKeys(int count) => count switch { 0 => "no wrong keys", 1 => "1 wrong key", _ => $"{count} wrong keys" };
 
     private async Task FlashWrongAsync(PianoKey key)
     {

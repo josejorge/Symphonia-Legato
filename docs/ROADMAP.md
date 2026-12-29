@@ -115,7 +115,7 @@ Shows which piano keys to press while the sheet plays.
 
 - [x] Keys lit for as long as the note lasts, one colour per hand; next keys paler; finger numbers (5.1.0, desktop)
 - [x] Wait mode, with the app playing the hand that is not practised (5.1.0, desktop)
-- [ ] Loop a few measures
+- [x] Loop a few measures
 - [ ] Build and run the Android app on a real device (needed before the next item)
 - [ ] The same mode on Android, which has no on-screen piano yet. `Performance` and `PlaybackOrder` are shared already.
 - [ ] Idea: hear an acoustic piano through the microphone (single notes are realistic, chords are hard)

@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.3.0
+// Version: 1.4.0
 
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -104,15 +104,11 @@ public sealed partial class PlaybackViewModel : ViewModelBase
     partial void OnTempoMultiplierChanged(double value) =>
         _engine.TempoMultiplier = value;
 
-    partial void OnIsLoopingChanged(bool value) =>
-        _engine.IsLooping = value;
-
     [RelayCommand]
     private void ToggleMetronome() => MetronomeEnabled = !MetronomeEnabled;
 
     /// <summary>Toggles looping — lets the "L" keyboard shortcut and the Playback menu
-    /// drive the same <see cref="IsLooping"/> the toolbar's Loop button already does.
-    /// Previously the menu showed "Ctrl+L" with nothing behind it at all (see docs/BUGS.md).</summary>
+    /// drive the same <see cref="IsLooping"/> the toolbar's Loop button already does.</summary>
     [RelayCommand]
     private void ToggleLoop() => IsLooping = !IsLooping;
 

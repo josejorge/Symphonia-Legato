@@ -4,9 +4,12 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.1.0
 
 namespace SymphoniaLegato.Core.Models;
+
+/// <summary>A run of measures to play over and over, by their numbers on the sheet.</summary>
+public readonly record struct LoopRange(int First, int Last);
 
 /// <summary>
 /// The measures in playing order. With repeats, one written measure is played several times,
@@ -94,6 +97,24 @@ public sealed class PlaybackOrder
     {
         var step = Steps.FirstOrDefault(s => writtenTick >= s.WrittenStart && writtenTick < s.WrittenStart + s.Length);
         return step is null ? writtenTick : step.PlayedStart + (writtenTick - step.WrittenStart);
+    }
+
+    /// <summary>When a run of measures is played, from the first time its first measure comes to
+    /// the last time its last one does without leaving the run, so repeats inside it are kept.
+    /// Null if the first measure is never played.</summary>
+    public (int Start, int End)? Section(LoopRange range)
+    {
+        int first = Steps.ToList().FindIndex(s => s.MeasureNumber == range.First);
+        if (first < 0) return null;
+        int last = first;
+        bool reached = false; // until then a repeat may lead back out of the run
+        for (int i = first; i < Steps.Count; i++)
+        {
+            int number = Steps[i].MeasureNumber;
+            if (number == range.Last) (last, reached) = (i, true);
+            else if (reached && (number < range.First || number > range.Last)) break;
+        }
+        return (Steps[first].PlayedStart, Steps[last].PlayedStart + Steps[last].Length);
     }
 
     /// <summary>The measure being played at a moment, or null past the end.</summary>

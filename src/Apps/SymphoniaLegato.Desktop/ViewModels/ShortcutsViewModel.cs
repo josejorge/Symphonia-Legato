@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-09-15
 // Last edit date: 2026-12-28
-// Version: 1.2.1
+// Version: 1.2.2
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -70,7 +70,7 @@ public sealed partial class ShortcutsViewModel : ViewModelBase
         new ShortcutGroup("Playback", [
             new("Space", "Play / Pause"),
             new("Escape", "Cancel a slur in progress, otherwise stop"),
-            new("L", "Toggle loop"),
+            new("L", "Loop the measures of the selected notes, or the whole piece (again to stop looping)"),
         ]),
         new ShortcutGroup("Help", [new("F1", "User manual")]),
     ];

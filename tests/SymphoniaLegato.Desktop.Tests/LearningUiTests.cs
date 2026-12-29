@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 1.0.1
 
 using Avalonia;
 using Avalonia.Controls;
@@ -37,7 +37,7 @@ public sealed class LearningUiTests
     private static string Lit(UiHarness ui) => string.Join(" ", ui.Vm.PianoKeyboard!.Keys
         .Where(k => k.Lit != Hand.Unassigned).Select(k => $"{k.Pitch}:{k.Lit}"));
 
-    private static void ClickKey(UiHarness ui, NoteName name, int octave)
+    internal static void ClickKey(UiHarness ui, NoteName name, int octave)
     {
         var piano = ui.Window.GetVisualDescendants().OfType<PianoKeyboardControl>().Single();
         var whites = piano.Keys!.Where(k => !k.IsBlack).ToList();

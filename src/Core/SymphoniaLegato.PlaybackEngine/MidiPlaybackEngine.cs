@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.1.0
+// Version: 4.0.0
 
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -43,7 +43,9 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         {
             if (_playback?.GetCurrentTime(TimeSpanType.Metric) is not MetricTimeSpan metric) return TimeSpan.Zero;
             var time = (TimeSpan)metric - _countIn;
-            return time < TimeSpan.Zero ? TimeSpan.Zero : time;
+            // At the very end of a round the next one is about to begin.
+            if (time < TimeSpan.Zero || (_loop is not null && time >= _length)) time = TimeSpan.Zero;
+            return _offset + time;
         }
     }
     public TimeSpan Duration { get; private set; }
@@ -56,23 +58,36 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         set { _tempoMultiplier = value; if (_playback is not null) _playback.Speed = value; }
     }
 
-    private bool _isLooping;
-    /// <summary>Repeat from the start; takes effect immediately.</summary>
-    public bool IsLooping
-    {
-        get => _isLooping;
-        set { _isLooping = value; if (_playback is not null) _playback.Loop = value; }
-    }
+    /// <summary>Where the loaded file begins in the piece, and how long it is without its
+    /// count-in. While looping, the file holds nothing but the looped measures.</summary>
+    private TimeSpan _offset, _length;
 
-    public TimeSpan LoopStart { get; set; }
-    public TimeSpan LoopEnd { get; set; }
+    private LoopRange? _loop;
+    public LoopRange? Loop
+    {
+        get => _loop;
+        set
+        {
+            if (value == _loop) return;
+            var (position, state) = (Position, State);
+            _loop = value;
+            if (_score is null) return;
+            BuildFile();
+            if (_playback is null) return;
+            DisposePlayback();
+            _pendingSeek = position;
+            State = PlaybackState.Stopped;
+            if (state == PlaybackState.Playing) _ = PlayAsync();
+            else StopPositionTimer(); // paused: Play builds it again from this position
+        }
+    }
     public bool MetronomeEnabled { get; set; }
     public bool CountInEnabled { get; set; }
 
     /// <summary>The measures as they will be played, repeats included.</summary>
     private PlaybackOrder? _order;
 
-    private TimeSpan _pendingSeek = TimeSpan.Zero;  // start position applied when (re)building playback
+    private TimeSpan _pendingSeek = TimeSpan.Zero;  // place in the piece; start position applied when (re)building playback
 
     public event EventHandler<PlaybackPositionChangedEventArgs>? PositionChanged;
     public event EventHandler<NotePlayedEventArgs>? NotePlayed;
@@ -88,14 +103,24 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
     {
         await StopAsync();
         _score = score;
+        BuildFile();
+        _logger.LogInformation("Score loaded for playback. Duration: {Duration}", Duration);
+    }
+
+    private void BuildFile()
+    {
+        var score = _score!;
         _order = PlaybackOrder.Of(score);
+        var section = _loop is { } range ? _order.Section(range) : null;
         // Bake the metronome track — and, when enabled, a one-bar count-in prefix —
         // into the MIDI itself, so both are sample-accurate rather than fired from a
         // (jittery) UI timer / Task.Delay loop. See docs/BUGS.md.
-        _midiFile = _converter.Convert(score, MetronomeEnabled, CountInEnabled);
-        _countIn = CountInEnabled ? ScoreToMidiConverter.ComputeCountInDuration(score) : TimeSpan.Zero;
-        Duration = (TimeSpan)_midiFile.GetDuration<MetricTimeSpan>() - _countIn;
-        _logger.LogInformation("Score loaded for playback. Duration: {Duration}", Duration);
+        _midiFile = _converter.Convert(score, MetronomeEnabled, CountInEnabled, section);
+        _countIn = CountInEnabled ? ScoreToMidiConverter.ComputeCountInDuration(score,
+            section is { } s ? _order.StepAt(s.Start)?.Meter : null) : TimeSpan.Zero;
+        _length = (TimeSpan)_midiFile.GetDuration<MetricTimeSpan>() - _countIn;
+        _offset = TimeSpan.FromMinutes((section?.Start ?? 0) / TicksPerQuarter / Math.Max(1, score.InitialTempo));
+        Duration = _length;
     }
 
     public Task PlayAsync(CancellationToken ct = default)
@@ -119,13 +144,12 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         _playback = _outputDevice is not null ? _midiFile.GetPlayback(_outputDevice) : _midiFile.GetPlayback();
 
         _playback.Speed = TempoMultiplier;
-        _playback.Loop = IsLooping;
+        _playback.Loop = _loop is not null;
         _playback.Finished += OnPlaybackFinished;
         _playback.EventPlayed += OnEventPlayed;
 
         // From the top, the count-in plays first; "play from here" gets it only at the top.
-        if (_pendingSeek > TimeSpan.Zero)
-            _playback.MoveToTime((MetricTimeSpan)(_pendingSeek + _countIn));
+        if (InFile(_pendingSeek) is { } start) _playback.MoveToTime((MetricTimeSpan)start);
 
         _playback.Start();
         State = PlaybackState.Playing;
@@ -157,8 +181,16 @@ public sealed class MidiPlaybackEngine : IPlaybackEngine
         // Remember the position so it is applied when playback is (re)built,
         // and apply it live if playback already exists.
         _pendingSeek = position;
-        _playback?.MoveToTime((MetricTimeSpan)(position + _countIn));
+        _playback?.MoveToTime((MetricTimeSpan)(InFile(position) ?? _countIn));
         return Task.CompletedTask;
+    }
+
+    /// <summary>Time in the loaded file of a place in the piece; null for its start, which is
+    /// also where a place outside the looped measures leads.</summary>
+    private TimeSpan? InFile(TimeSpan position)
+    {
+        var time = position - _offset;
+        return time > TimeSpan.Zero && time < _length ? time + _countIn : null;
     }
 
     // ── Mixer ────────────────────────────────────────────────────────

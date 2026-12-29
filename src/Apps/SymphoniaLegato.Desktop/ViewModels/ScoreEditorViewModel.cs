@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 3.2.0
+// Version: 3.3.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -36,6 +36,9 @@ public sealed partial class ScoreEditorViewModel : ViewModelBase
 
     /// <summary>Absolute domain tick of the playback cursor; &lt; 0 = hidden.</summary>
     [ObservableProperty] private double _playbackTick = -1.0;
+
+    /// <summary>Measures shaded because they are being looped.</summary>
+    [ObservableProperty] private LoopRange? _loop;
 
     // Input state. The toolbar toggles bind to these directly; they must not also carry
     // a toggle command, or one click flips the value twice and nothing happens.

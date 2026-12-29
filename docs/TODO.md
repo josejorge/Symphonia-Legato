@@ -67,7 +67,7 @@ and move notable completions into `CHANGELOG.md`.
 - [ ] **SoundFont (.sf2) playback** — the MIDI/Audio Settings dialog has a picker;
       wire an actual SF2 synth (e.g. via a soft-synth) instead of the GS Wavetable.
 - [ ] Per-staff instrument change reflected live in playback.
-- [ ] Loop region: choose the measures on the sheet. The engine stores the limits but does not obey them yet.
+- [x] Loop region: choose the measures on the sheet.
 - [ ] Recognise triplets when opening MIDI files; they are fitted to plain note values now.
 - [ ] MIDI piano as input for the learning mode and for writing notes (low priority).
 - [x] Count-in is now sample-accurate — fixed 2026-09-15:

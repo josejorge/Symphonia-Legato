@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.0.0
+// Version: 2.0.0
 
 using FluentAssertions;
 using Melanchall.DryWetMidi.Core;
@@ -140,5 +140,68 @@ public sealed class PlaybackTimingTests
 
         engine.State.Should().Be(PlaybackState.Stopped);
         positions.Should().OnlyContain(p => p >= TimeSpan.Zero && p.TotalSeconds < 0.8);
+    }
+
+    private static Score ThreeMeasures() => OneStaff([N(60, Duration.Whole, tied: true)], [N(60), N(62)], [N(64)]);
+
+    [Fact]
+    public void ASection_IsCutAtItsBarLines_AndKeepsTheSilenceAtItsEnd()
+    {
+        var score = ThreeMeasures();
+        var section = PlaybackOrder.Of(score).Section(new LoopRange(2, 2));
+        var file = _converter.Convert(score, includeMetronome: true, section: section);
+        Heard(file).Should().Equal((0, Quarter, 60), (Quarter, Quarter, 62));
+        Heard(file, clicks: true).Should().HaveCount(4);
+        file.GetDuration<MidiTimeSpan>().TimeSpan.Should().Be(4 * Quarter);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealEngine_LoopsOnlyTheChosenMeasure(bool countIn)
+    {
+        var score = ThreeMeasures();
+        score.InitialTempo = 400; // a measure lasts 0.6 s
+        score.Parts[0].Staves[0].IsMuted = true;
+        await using var engine = new MidiPlaybackEngine(NullLogger<MidiPlaybackEngine>.Instance, _converter)
+            { CountInEnabled = countIn, Loop = new LoopRange(2, 2) };
+        var positions = new System.Collections.Concurrent.ConcurrentQueue<double>();
+        bool ended = false;
+        engine.PlaybackEnded += (_, _) => ended = true;
+        engine.PositionChanged += (_, e) => positions.Enqueue(e.Position.TotalSeconds);
+
+        await engine.LoadScoreAsync(score);
+        await engine.PlayAsync();
+        await Task.Delay(TimeSpan.FromSeconds(countIn ? 3.2 : 2.0));
+        await engine.PauseAsync();
+
+        ended.Should().BeFalse();
+        positions.Should().OnlyContain(t => t >= 0.6 && t < 1.21);
+        var list = positions.ToList();
+        list.Zip(list.Skip(1)).Count(p => p.Second < p.First - 0.2).Should().BeGreaterThanOrEqualTo(2, "it starts again each round");
+    }
+
+    [Fact]
+    public async Task RealEngine_ChangingTheLoopWhilePlaying_GoesOnPlaying()
+    {
+        var score = ThreeMeasures();
+        score.InitialTempo = 100; // a measure lasts 2.4 s
+        score.Parts[0].Staves[0].IsMuted = true;
+        await using var engine = new MidiPlaybackEngine(NullLogger<MidiPlaybackEngine>.Instance, _converter);
+        await engine.LoadScoreAsync(score);
+        await engine.SeekAsync(TimeSpan.FromSeconds(3));
+        await engine.PlayAsync();
+
+        engine.Loop = new LoopRange(2, 2); // it is inside: goes on from there
+        engine.State.Should().Be(PlaybackState.Playing);
+        engine.Position.TotalSeconds.Should().BeInRange(2.9, 3.6);
+        engine.Loop = new LoopRange(3, 3); // outside: from the start of the range
+        engine.Position.TotalSeconds.Should().BeInRange(4.8, 5.4);
+        engine.Loop = null;
+        engine.State.Should().Be(PlaybackState.Playing);
+        engine.Position.TotalSeconds.Should().BeInRange(4.8, 5.6);
+        await engine.PauseAsync();
+        engine.Loop = new LoopRange(1, 1);
+        engine.State.Should().NotBe(PlaybackState.Playing, "it was paused");
     }
 }

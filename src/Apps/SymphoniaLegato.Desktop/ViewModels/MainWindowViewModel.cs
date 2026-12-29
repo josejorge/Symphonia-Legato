@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 2.3.0
+// Version: 2.4.0
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -100,6 +100,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Playback always rebuilds from the live score when Play is pressed.
         PlaybackVm.ScoreProvider = () => ScoreEditor?.Editor?.Score;
 
+        PlaybackVm.SelectedMeasures = () => ScoreEditor?.SelectedMeasures;
+
         // Drive the on-sheet playback cursor from engine position updates, and
         // hide it whenever playback returns to the Stopped state.
         _playback.PositionChanged += OnPlaybackPositionChanged;
@@ -119,6 +121,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         PianoKeyboard.ScoreProvider = PlaybackVm.ScoreProvider;
         PianoKeyboard.StartTick     = () => PlaybackVm.StartTick;
         PianoKeyboard.ShowPosition  = tick => ScoreEditor.PlaybackTick = tick;
+        PianoKeyboard.Loop          = () => PlaybackVm.Loop;
         PianoKeyboard.StopPlayback  = () => PlaybackVm.StopCommand.ExecuteAsync(null);
 
         // Mixer tweaks write back into the current score's Staff objects directly
@@ -494,6 +497,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var editor = NewEditor(score);
         editor.ScoreChanged += OnScoreChanged;
         ScoreEditor?.Initialize(editor);
+        PlaybackVm?.OnScoreReplaced();
         PianoKeyboard?.OnScoreReplaced();
         Title = $"{score.Title} — Symphonia Legato";
         IsDirty = false;
@@ -512,6 +516,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         IsDirty = ScoreEditor?.Editor?.IsDirty ?? false;
         Title = $"{ScoreEditor?.Editor?.Score.Title}{(IsDirty ? " •" : "")} — Symphonia Legato";
+        PlaybackVm?.OnScoreChanged();
         PianoKeyboard?.OnScoreChanged();
     }
 
@@ -534,6 +539,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void OnPlaybackVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PlaybackViewModel.Loop))
+        {
+            if (ScoreEditor is not null) ScoreEditor.Loop = PlaybackVm?.Loop;
+            PianoKeyboard?.OnLoopChanged();
+        }
         if (e.PropertyName != nameof(PlaybackViewModel.State)) return;
         if (PlaybackVm?.State == PlaybackState.Playing) PianoKeyboard?.OnPlaybackStarted();
         if (PlaybackVm?.State == PlaybackState.Stopped)

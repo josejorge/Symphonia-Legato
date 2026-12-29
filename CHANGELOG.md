@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.8.0
+Version: 1.9.0
 -->
 # Changelog
 
@@ -16,6 +16,19 @@ Format: [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [5.4.0] — 2026-12-28
+
+### Added
+- **Practice loop**: select notes and press Loop (or L) to play just their measures over and over. The measures are
+  shaded on the sheet, and two number boxes next to the button change them, also while playing.
+- "Wait for me" goes round the loop too, and tells how many wrong keys the last round had.
+- With the count-in on, each round of the loop is counted in.
+
+### Changed
+- A loop without selected notes ends after the last measure with music, and keeps the silence at the end of a measure,
+  so the beat stays steady from round to round.
+- `IPlaybackEngine`: `Loop` (a range of measures) replaces `IsLooping`, `LoopStart` and `LoopEnd`.
 
 ## [5.3.0] — 2026-12-28
 

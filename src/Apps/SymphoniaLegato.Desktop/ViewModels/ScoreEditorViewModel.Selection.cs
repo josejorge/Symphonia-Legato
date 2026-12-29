@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-12-28
 // Last edit date: 2026-12-28
-// Version: 1.1.0
+// Version: 1.2.0
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -113,6 +113,17 @@ public sealed partial class ScoreEditorViewModel
         if (CurrentStaff is not { } staff || InOrder(staff) is not { Count: > 0 } notes) return;
         SelectRun(staff, notes, 0, notes.Count - 1);
         Report($"{notes.Count} selected on this staff");
+    }
+
+    /// <summary>The measures that several selected notes cover, or null.</summary>
+    public LoopRange? SelectedMeasures
+    {
+        get
+        {
+            if (SelectedNoteIds.Count < 2 || CurrentStaff is not { } staff) return null;
+            var numbers = InOrder(staff).Where(n => SelectedNoteIds.Contains(n.Note.Id)).Select(n => n.Measure.Number).ToList();
+            return numbers.Count == 0 ? null : new LoopRange(numbers.Min(), numbers.Max());
+        }
     }
 
     // ── Clipboard ─────────────────────────────────────────────────────

@@ -5,7 +5,7 @@ Author: Jose-Jorge HERNANDEZ
 Company: N/A (personal open-source project, MIT licensed)
 Date: 2026-06-01
 Last edit date: 2026-12-28
-Version: 1.1.0
+Version: 1.2.0
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -30,13 +30,21 @@ Version: 1.1.0
       <controls:SymbolIcon Symbol="Stop"/>
     </Button>
 
-    <ToggleButton Classes="tool" ToolTip.Tip="Loop (L)" AutomationProperties.Name="Loop" IsChecked="{Binding IsLooping}">
+    <ToggleButton Classes="tool" ToolTip.Tip="Play measures over and over (L). Select notes first to loop just their measures" AutomationProperties.Name="Loop" IsChecked="{Binding IsLooping}">
       <controls:SymbolIcon Symbol="Loop"/>
     </ToggleButton>
+    <StackPanel Orientation="Horizontal" Spacing="3" IsVisible="{Binding IsLooping}">
+      <TextBlock Classes="caption" Text="Measures" VerticalAlignment="Center"/>
+      <NumericUpDown Classes="small" Value="{Binding LoopFirst}" Minimum="1" Maximum="{Binding MeasureCount}" FormatString="0"
+                     ToolTip.Tip="First measure of the loop" AutomationProperties.Name="First measure of the loop"/>
+      <TextBlock Classes="caption" Text="to" VerticalAlignment="Center"/>
+      <NumericUpDown Classes="small" Value="{Binding LoopLast}" Minimum="1" Maximum="{Binding MeasureCount}" FormatString="0"
+                     ToolTip.Tip="Last measure of the loop" AutomationProperties.Name="Last measure of the loop"/>
+    </StackPanel>
     <ToggleButton Classes="tool" ToolTip.Tip="Metronome click during playback" AutomationProperties.Name="Metronome during playback" IsChecked="{Binding MetronomeEnabled}">
       <controls:SymbolIcon Symbol="Metronome"/>
     </ToggleButton>
-    <ToggleButton Classes="tool" ToolTip.Tip="Count in: one bar of clicks before playback starts" AutomationProperties.Name="Count-in before playback" IsChecked="{Binding CountInEnabled}">
+    <ToggleButton Classes="tool" ToolTip.Tip="Count in: one bar of clicks before playback starts, and before each round of a loop" AutomationProperties.Name="Count-in before playback" IsChecked="{Binding CountInEnabled}">
       <controls:SymbolIcon Symbol="CountIn"/>
     </ToggleButton>
 

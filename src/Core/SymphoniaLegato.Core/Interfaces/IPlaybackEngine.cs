@@ -4,7 +4,7 @@
 // Company: N/A (personal open-source project, MIT licensed)
 // Date: 2026-06-01
 // Last edit date: 2026-12-28
-// Version: 1.2.0
+// Version: 1.3.0
 
 using SymphoniaLegato.Core.Models;
 
@@ -22,13 +22,14 @@ public interface IPlaybackEngine : IAsyncDisposable
     TimeSpan Position { get; }
     TimeSpan Duration { get; }
     double TempoMultiplier { get; set; }  // 0.25–4.0
-    bool IsLooping { get; set; }
-    TimeSpan LoopStart { get; set; }
-    TimeSpan LoopEnd { get; set; }
+    /// <summary>Measures to play over and over, or null to play to the end. Can be changed
+    /// while playing: the music goes on from where it is, or from the start of the new range
+    /// if it is outside.</summary>
+    LoopRange? Loop { get; set; }
 
     /// <summary>When true, an audible click sounds on every beat during playback.</summary>
     bool MetronomeEnabled { get; set; }
-    /// <summary>When true, one bar of clicks plays before playback starts.</summary>
+    /// <summary>When true, one bar of clicks plays before playback starts, and before every round of a loop.</summary>
     bool CountInEnabled { get; set; }
 
     event EventHandler<PlaybackPositionChangedEventArgs>? PositionChanged;
